@@ -489,7 +489,7 @@ silver_facilities  ────────────────────�
 | Risk | Likelihood | Impact | Mitigation |
 |------|-----------|--------|------------|
 | Pipeline not run — gold tables empty | High | Critical | Check job history before demo; run if needed |
-| user_reviews UC table not created | High | High | Create via SQL before demo (DDL in `pipeline/gold/05_user_reviews.sql`) |
+| user_reviews UC table not created | High | High | Create via SQL before demo — DDL block lives in CLAUDE.md §C8 (`workspace.facilitylens_gold.user_reviews`) |
 | MAS endpoint wrong request format | Fixed | — | `agents.py` now sends `{"input": [...]}` (was `{"messages": [...]}`) |
 | Pincode join fan-out inflates counts | High | High | Deduplicated to FIRST(district) per pincode in silver layer |
 | String "null" treated as valid data | High | Critical | Universal guard clause in all queries |

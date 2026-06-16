@@ -1,6 +1,19 @@
 # agent/ — AI Services Layer
 
-Owns the AI artifacts that sit on top of the data team's gold tables. Strict consumer of `pipeline/silver/*.sql` + `pipeline/gold/*.sql` — never writes them.
+> ⚠️ **Stale.** This layer was built against the pre-redesign gold schema
+> (old column names: `facility_id`, `district_name`, `state_ut`,
+> `n_fields_populated`, `resolved_state_nfhs`, etc.) and the old
+> `workspace.facilitylens` single-schema layout. The canonical schema now
+> lives in `workspace.facilitylens_silver.facilities_enriched` and
+> `workspace.facilitylens_gold.{trust_scores, district_desert_scores,
+> data_quality_report, facility_index_source}` — see
+> `docs/context/gold-design.md`. Track 3 (referral) and Track 4 (data
+> readiness) will be redesigned against the new contract; until then the
+> app pages for `/referral` and `/data-readiness` render "Coming soon"
+> stubs and these UC functions / MAS endpoint should be considered
+> deferred.
+
+Owns the AI artifacts that sit on top of the gold tables. Strict consumer of `scripts/silver/*.sql` + `scripts/gold/*.sql` — never writes them.
 
 | Artifact | Status | Used by app for |
 |---|---|---|
@@ -18,7 +31,7 @@ Owns the AI artifacts that sit on top of the data team's gold tables. Strict con
 ## Boundary with the data team
 
 ```
-pipeline/silver/*  →  pipeline/gold/*  ──READ──▶  agent/  →  REST: VS_ENDPOINT_URL, MAS_ENDPOINT_URL
+scripts/silver/*  →  scripts/gold/*  ──READ──▶  agent/  →  REST: VS_ENDPOINT_URL, MAS_ENDPOINT_URL
 ```
 
 If the data team renames a column in `facilities_enriched`, fix the `SELECT` list in `vs_setup.py::_ensure_source_table` and the relevant UC function bodies in `agent_bricks_setup.py`.

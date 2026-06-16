@@ -1,9 +1,13 @@
 """FacilityLens — API-first orchestrator for the AI/agent layer.
 
+DEFERRED: this layer targets the pre-redesign schema; T3/T4 will be redesigned
+against the new gold contract (see `docs/context/gold-design.md`). Kept in the
+tree for reference and as a starting point for the eventual rewrite.
+
 This script owns the AI services that the App calls. It does NOT build any
-gold/silver tables — those are produced by the data team's medallion pipeline
-(`pipeline/silver/*.sql`, `pipeline/gold/*.sql`). This orchestrator only reads
-from the gold tables and creates Vector Search + Agent Bricks artifacts on top.
+gold/silver tables — those are produced by `scripts/silver/*.sql` and
+`scripts/gold/*.sql`. This orchestrator only reads from the gold tables and
+creates Vector Search + Agent Bricks artifacts on top.
 
 Steps:
     1. preflight   — verify ai_classify, VS API, Agent Bricks API, gold tables ready

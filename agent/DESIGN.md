@@ -1,8 +1,13 @@
 # FacilityLens — AI Services Design
 ## Vector Search + Agent Bricks (MAS + KA), as a strict consumer of the gold tables
 
+> ⚠️ **Stale design** — wired against the pre-redesign gold schema and the
+> all-tracks plan. The current canonical contract is in
+> `docs/context/gold-design.md`; T3 (Referral) and T4 (Data Readiness) will
+> be redesigned against it later. Treat this file as historical reference.
+
 **Owner**: AI/agent layer (folder: `agent/`).
-**Boundary**: this layer only **reads** gold tables produced by the data team's medallion pipeline (`pipeline/silver/*.sql`, `pipeline/gold/*.sql`). It never writes them, never duplicates them, and never reaches into the source bronze tables for anything other than read-only verification.
+**Boundary**: this layer only **reads** gold tables produced by `scripts/silver/*.sql` and `scripts/gold/*.sql`. It never writes them, never duplicates them, and never reaches into the source bronze tables for anything other than read-only verification.
 
 ---
 
@@ -30,7 +35,7 @@ A non-technical health planner facing 10,088 messy facility rows has four proble
 ## System Architecture
 
 ```
-                              ┌─── data team (pipeline/) ──────────────────────────┐
+                              ┌─── scripts/silver + scripts/gold ─────────────────┐
                               │                                                    │
   bronze: facilities, pincode_directory, nfhs_5_district_health_indicators         │
               │                                                                    │
@@ -81,7 +86,7 @@ Genie Space is a **sibling** of MAS, not a tool inside it. Both read the same go
 | Surface | Owns | Why |
 |---|---|---|
 | **MAS supervisor** (this doc) | Structured, narrated, cited answers — one per track | Sub-agents return JSON the App can render with badges; KA enforces "facility CLAIMS to…" + verbatim text quotes |
-| **Genie Space** (data lane, §E in `team-plan.md`) | Open-ended NL → SQL over gold | Catches everything MAS doesn't: state-level rollups, arbitrary filters, ad-hoc judge questions during live demo |
+| **Genie Space** (data lane) | Open-ended NL → SQL over gold | Catches everything MAS doesn't: state-level rollups, arbitrary filters, ad-hoc judge questions during live demo |
 
 Why not put Genie inside MAS:
 1. Genie returns SQL result sets, not 2-sentence narratives — routing to it would break the "answer like a planner" contract the sub-agents enforce.
@@ -339,8 +344,8 @@ mcp__databricks__manage_mas action=create_or_update name=facilitylens-mas-superv
 | `agent/agent_bricks_setup.py` | ✅ | UC function backends + MAS config |
 | `agent/requirements.txt` | ✅ | `databricks-sdk>=0.40.0` |
 | `agent/README.md` | ✅ | Boundary doc, run instructions |
-| `pipeline/gold/02_trust_scores.sql` | data team | Canonical trust formula — read, don't edit from this layer |
-| `pipeline/gold/03_district_desert_scores.sql` | data team | Desert formula |
+| `scripts/gold/01_trust_scores.sql` | scripts/ | Canonical trust formula — read, don't edit from this layer |
+| `scripts/gold/02_district_desert_scores.sql` | scripts/ | Desert formula |
 | `app/agents.py` | App team | REST client (`call_mas`, `vector_search`, `referral_query`, `trust_query`, `desert_query`) |
 
 All commands: `DATABRICKS_CONFIG_PROFILE=hackathon`.

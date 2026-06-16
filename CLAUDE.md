@@ -44,7 +44,7 @@ You are a **human hackathon coach** — experienced, opinionated, but collaborat
 | **Silver (typed/joined/tagged)** | `workspace.facilitylens_silver.*` |
 | **Gold (analytical outputs)** | `workspace.facilitylens_gold.*` |
 | **Reference Volume** | `/Volumes/workspace/facilitylens_bronze/reference/` (e.g. `census2011.csv`, already uploaded) |
-| **Lakebase (app reads)** | database `facilitylens`, default schema `public` (synced from UC gold) |
+| **App reads** | direct SQL Warehouse queries via SDK against `workspace.facilitylens_{silver,gold}.*` (no Lakebase / no Postgres mirror) |
 
 Always pass `--profile hackathon` to CLI commands.
 
@@ -82,7 +82,7 @@ Canonical pipeline design: `docs/context/silver-design.md` (silver foundation) +
 
 ## System Components & Contracts
 
-Solo build. Data flows bronze → silver (one foundation + reference dims) → gold (one table per track) → Lakebase (app) + Vector Search (referral). Canonical specs live in `docs/context/silver-design.md` (silver) and `docs/track{1,2}-plan.md` (gold per track).
+Solo build. Data flows bronze → silver (one foundation + reference dims) → gold (one table per track). The Dash app reads gold directly via the SQL Warehouse; Vector Search powers the referral path. Canonical specs live in `docs/context/silver-design.md` (silver) and `docs/track{1,2}-plan.md` (gold per track).
 
 | # | Component | Inputs | Outputs / Contract | Spec |
 |---|---|---|---|---|
@@ -93,8 +93,8 @@ Solo build. Data flows bronze → silver (one foundation + reference dims) → g
 | C5 | Gold T4 quality | C1 | `facilitylens_gold.data_quality_report` — column-level audit (~9 rows) | `gold-design.md §4` |
 | C6 | Gold T3 VS source | C2 | `facilitylens_gold.facility_index_source` (input to Vector Search) | (track3 plan TBD) |
 | C7 | AI services | C3–C6 | VS index + MAS REST endpoint + Genie Space + AIBI dashboard. Env vars below. | `agent/DESIGN.md` |
-| C8 | Dash app | Lakebase + REST | 7-route Dash app. Writes only to `user_reviews`. | `app/DESIGN_DOC.md` |
-| C9 | DAB / Lakebase sync | All | `databricks.yml` + sync mappings (gold → Lakebase) | — |
+| C8 | Dash app | SQL Warehouse + REST | 7-route Dash app reading silver/gold via `databricks api post /api/2.0/sql/statements`. Writes only to `workspace.facilitylens_gold.user_reviews`. | `app/DESIGN_DOC.md` |
+| C9 | DAB | App | `databricks.yml` ships the Dash app only — silver/gold tables are materialized directly via `scripts/silver/*.sql` and `scripts/gold/*.sql` against the SQL Warehouse | — |
 
 ### Gold tables — see `gold-design.md`
 
@@ -126,13 +126,13 @@ App fallback: if `MAS_ENDPOINT_URL` is unset or returns error, `agents.referral_
 ### C8 — App schema (writes)
 
 ```sql
-CREATE TABLE user_reviews (   -- in Lakebase, schema 'public' (after sync if needed) or app-owned
-  review_id   TEXT PRIMARY KEY,
-  facility_id TEXT NOT NULL,
-  user_id     TEXT NOT NULL,
-  action      TEXT NOT NULL,  -- 'note'|'shortlist'|'flag'|'override'|'verify'|'needs_fix'|'duplicate'
-  value       TEXT,
-  created_at  TIMESTAMP DEFAULT now()
+CREATE TABLE workspace.facilitylens_gold.user_reviews (
+  review_id   STRING NOT NULL,            -- PK (UUID)
+  facility_id STRING NOT NULL,            -- references facilities_enriched.facility_pk
+  user_id     STRING NOT NULL,
+  action      STRING NOT NULL,            -- 'note'|'shortlist'|'flag'|'override'|'verify'|'needs_fix'|'duplicate'
+  value       STRING,
+  created_at  TIMESTAMP DEFAULT current_timestamp()
 );
 ```
 
@@ -140,16 +140,15 @@ CREATE TABLE user_reviews (   -- in Lakebase, schema 'public' (after sync if nee
 
 | Module | Function | Contract |
 |---|---|---|
-| `app/db.py` | `get_conn()` | Returns psycopg2 connection; sets `search_path = public` (Lakebase target schema) after connect |
-| `app/db.py` | `query_df(sql, params)` | Returns DataFrame |
-| `app/db.py` | `query(sql, params)` | Returns `list[dict]` |
-| `app/db.py` | `execute(sql, params)` | Commits write, no return |
-| `app/agents.py` | `referral_query(query_text, state=None)` | Returns `{"results": [...], "source": "mas" \| "vector_search_fallback"}`. Each result: `{unique_id, name, address_city, address_stateOrRegion, overall_score, n_sources, geo_confidence, capability, match_reason}` |
-| `app/agents.py` | `trust_query(facility_id)` | Returns MAS JSON or `{"error":..., "fallback":True}` |
-| `app/agents.py` | `desert_query(district, state)` | Returns MAS JSON or `{"error":..., "fallback":True}` |
-| `components/uncertainty_badge.py` | `make_badge(score, n_sources, geo_confidence, n_fields_populated)` | Returns `html.Span` with badge + tooltip |
+| `app/db.py` | `query(sql, params)` | Executes via `/api/2.0/sql/statements`; returns `list[dict]`. Bare table names get rewritten to their canonical schema (`facilities_enriched` → silver; `trust_scores`, `district_desert_scores`, `data_quality_report`, `user_reviews` → gold). Has TTL cache. |
+| `app/db.py` | `query_df(sql, params)` | Same as `query` but returns DataFrame. |
+| `app/db.py` | `execute(sql, params)` | Write path; invalidates the cache. |
+| `app/db.py` | `write_review(facility_pk, user_id, action, value)` | Inserts into `user_reviews`; idempotent on `(facility_pk, user_id, action)`. |
+| `app/agents.py` | `referral_query(query_text, state=None)` | Used by future T3 redesign. Returns `{"results": [...], "source": "mas" \| "vector_search_fallback"}`. |
+| `app/agents.py` | `trust_query(facility_pk)` / `desert_query(district, state)` | MAS REST clients used by future T3/T4 redesign. |
+| `components/uncertainty_badge.py` | `make_badge(score, n_sources, geo_confidence, n_fields_populated_key)` | Returns `html.Span` with badge + tooltip |
 | `components/facility_card.py` | `render(facility, trust=None)` | Returns `dbc.Card` with cited-evidence accordion |
-| `components/genie_widget.py` | `render()` | Returns `html.Iframe` for Genie Space embed |
+| `components/genie_widget.py` | `render()` | Returns `html.Iframe` for Genie Space embed (T4 — deferred) |
 
 ### Routes
 
@@ -163,20 +162,24 @@ CREATE TABLE user_reviews (   -- in Lakebase, schema 'public' (after sync if nee
 | Amber (Medium) | `score 40–69` OR `geo_confidence = 'ambiguous'` OR `n_sources = 1` |
 | Red (Low Trust) | `score < 40` OR `n_sources = 0` OR `geo_confidence = 'unmatched'` |
 
-Tooltip: `"Score: {score}/100 | {n_fields_populated}/5 fields | {n_sources} sources | Geo: {geo_confidence}"`
+Tooltip: `"Score: {score}/100 | {n_fields_populated_key}/5 fields | {n_sources} sources | Geo: {geo_confidence}"`
 
 ### App env contract
 
-App reads (set via Databricks App env, populated from Lakebase resource binding + secrets):
+The Dash app authenticates to the SQL Warehouse via the Databricks App's
+default workspace identity (`WorkspaceClient()` resolves a token at
+runtime). The only required env var is the warehouse ID; everything else
+is optional and only consumed by the (currently stubbed) T3/T4 paths:
 
 ```
-PGHOST, PGDATABASE, PGUSER, PGPASSWORD, PGPORT
-MAS_ENDPOINT_URL, MAS_TOKEN
-VS_ENDPOINT_URL, VS_INDEX_NAME, VS_TOKEN
-GENIE_SPACE_ID, DATABRICKS_HOST, AIBI_DASHBOARD_URL
+WAREHOUSE_ID                                            # default bbb24d4d4d3c9e07
+MAS_ENDPOINT_URL, MAS_TOKEN                             # T3 referral / T4 desert (stubbed)
+VS_ENDPOINT_URL, VS_INDEX_NAME, VS_TOKEN                # T3 referral fallback (stubbed)
+GENIE_SPACE_ID, DATABRICKS_HOST, AIBI_DASHBOARD_URL     # T4 data readiness (stubbed)
 ```
 
-`app/app.yaml` must enumerate all of the above; the current `DB_CONNECTION_STRING` placeholder needs replacing with explicit `PG*` bindings.
+`app/app.yaml` enumerates the variables that need to be populated when
+T3/T4 are re-enabled.
 
 ---
 
@@ -204,7 +207,7 @@ GENIE_SPACE_ID, DATABRICKS_HOST, AIBI_DASHBOARD_URL
 - **Null handling**: always guard `col != 'null' AND TRIM(col) != '' AND col IS NOT NULL` in UC SQL.
 - **Parameterized queries only** — never string-interpolate values into SQL.
 - **Never infer null as zero** — `capacity = 'null'` ≠ `capacity = 0`.
-- **Schema qualification**: in UC, fully-qualify with `workspace.facilitylens_{bronze|silver|gold}.<table>`. In Lakebase, rely on `search_path = public` or use `public.<table>`.
+- **Schema qualification**: in UC, fully-qualify with `workspace.facilitylens_{bronze|silver|gold}.<table>`. In app code, the bare-table-name rewrite in `app/db.py` does this for you — keep new queries on the same convention.
 - **CLI**: always `--profile hackathon`.
 - **API-first**: provision/manage Databricks resources via SDK or MCP, never the UI (see memory `feedback_api_first`).
 - **Local SQL**: route through `databricks api post /api/2.0/sql/statements`; gRPC + sql-connector are blocked by corp TLS (see memory `feedback_sql_via_rest_api`).
@@ -234,7 +237,7 @@ Full SQL lives in `silver-design.md §4–§7`. For ad-hoc work, the joins in si
 ## Claude Code Skills
 
 Key skills for this project:
-- `databricks-lakebase`, `databricks-lakebase-provisioned` — Postgres setup + sync
+- `databricks-lakebase`, `databricks-lakebase-provisioned` — Postgres setup + sync (not currently used; reachable if a Lakebase mirror is added later)
 - `databricks-apps`, `databricks-apps-python` — App deployment
 - `databricks-dabs`, `databricks-bundles` — Asset Bundle (C8)
 - `databricks-ai-functions` — `ai_classify`, `ai_extract`
@@ -262,10 +265,6 @@ Verify with: `databricks aitools version`
 | `app/DESIGN_DOC.md` | Full design (architecture, schema, decisions, demo flow) — may lag behind track plans |
 | `agent/DESIGN.md` | Vector Search + Agent Bricks (KA + MAS) implementation |
 | `docs/adr/001-data-uniqueness-investigation.md` | EDA findings — basis for revised trust formula |
-| `docs/adr/002-track1-facility-trust-desk.md` | Trust Desk ADR (superseded by `track1-plan.md`) |
-| `docs/adr/003-track2-medical-desert-planner.md` | Desert Planner ADR (superseded by `track2-plan.md`) |
-| `docs/adr/004-track3-referral-copilot.md` | Referral Copilot design |
-| `docs/adr/005-track4-data-readiness-desk.md` | Data Readiness design |
 | `docs/context/data-analysis.md` | _Archived_ — qualitative narrative still useful (free-text patterns, source provenance) |
 | `docs/context/three-table-join-investigation.md` | _Archived_ — folded into silver-design.md §5+§7 |
 | `docs/context/hackathon-challenge.md` | Original challenge brief + speaker notes |

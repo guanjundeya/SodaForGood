@@ -274,7 +274,7 @@ env:
 
 ### What still needs a binding
 
-Only `PGPASSWORD` and `DATABRICKS_TOKEN` are truly secret. The data team's DAB (C8 in `team-plan.md`) declares the Lakebase resource bindings and a `databricks_token` secret reference. App can't deploy until that exists.
+Only `PGPASSWORD` and `DATABRICKS_TOKEN` would be truly secret in a Lakebase-backed deployment. The current app authenticates to the SQL Warehouse via the App's workspace identity (`WorkspaceClient()`) and does not need a Postgres binding.
 
 For local dev, use `.env` with literal values.
 
@@ -350,4 +350,5 @@ These are choices we left to the app side — surface them when you start:
 - `agent/DESIGN.md` — full architecture and decisions (KA dropped, routing logic, citation rules)
 - `agent/README.md` — how to provision / re-provision the AI layer; validation queries
 - `app/DESIGN_DOC.md` — app-side architecture (predates the deployed AI layer)
-- `docs/team-plan.md` — milestones, ownership, contracts table
+- `docs/track1-plan.md`, `docs/track2-plan.md` — current canonical track scope
+- `CLAUDE.md` — project-wide contracts and contracts table
