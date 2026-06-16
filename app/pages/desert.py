@@ -679,7 +679,7 @@ def _paginate_top(_prev, _next, current_page, rows):
     Input("desert-map", "clickData"),
     Input("desert-table", "active_cell"),
     Input({"type": "desert-top-item", "district": ALL, "state": ALL}, "n_clicks"),
-    State("desert-table", "derived_virtual_data"),
+    State("desert-table", "derived_viewport_data"),
     prevent_initial_call=True,
 )
 def _set_selected(map_click, active_cell, _top_clicks, table_data):
