@@ -471,18 +471,34 @@ def _genie_panel():
 # ──────────────────────────────────────────────────────────────────────────────
 
 def layout():
-    howto = html.Div(
+    intro = html.Div(
         [
-            html.Div("What you can do here", className="howto-title"),
+            html.Div("Audit the dataset and triage planner feedback", className="intro-title"),
+            html.Div(
+                [
+                    "Three closed-loop panels: a 9-row column audit (missing %, "
+                    "contradictions, downstream impact), a flag inbox that self-clears "
+                    "when triaged, and a scoped Genie Space over silver + gold for the "
+                    "long-tail \"how many private hospitals have ",
+                    html.Code("numberDoctors=1"),
+                    "?\" questions.",
+                ],
+                className="intro-rationale",
+            ),
             html.Ol(
                 [
-                    html.Li("See the 9 columns the dataset lies about — missing %, contradictions, who they affect."),
-                    html.Li("Triage facilities planners flagged as wrong: verify, mark for fix, or dismiss."),
-                    html.Li("Ask Genie a free-form question over silver + gold — no SQL needed."),
+                    html.Li("Read the 9-column audit — every row has a recommendation."),
+                    html.Li("Triage planner-flagged facilities: verify, mark for fix, or dismiss."),
+                    html.Li("Ask Genie a free-form question over silver + gold."),
                 ]
             ),
+            html.A(
+                ["See audit rows + flag-inbox SQL →"],
+                href="/methodology#data-readiness",
+                className="intro-link",
+            ),
         ],
-        className="howto-strip",
+        className="intro-card",
     )
     return dbc.Container(
         [
@@ -496,7 +512,7 @@ def layout():
                 "you what is empirically broken in the wild.",
                 className="text-muted mb-3",
             ),
-            howto,
+            intro,
             _hero_strip(),
             _audit_panel(),
             _inbox_panel(),

@@ -240,69 +240,36 @@ LIMIT 1
 
 # --- Static UI bits ----------------------------------------------------------
 
-HOWTO_STRIP = html.Div(
+INTRO_CARD = html.Div(
     [
-        html.Div("What you can do here", className="howto-title"),
+        html.Div("Find which districts need surgical-mission support", className="intro-title"),
+        html.Div(
+            [
+                "We classify each district into one of four tiers using NFHS-5 health "
+                "burden, trusted-hospital count (",
+                html.Code("overall_score ≥ 40"),
+                "), and Census 2011 population. ",
+                html.Strong("Confirmed Desert"), " (red), ",
+                html.Strong("Likely Desert"), " (orange), ",
+                html.Strong("Data Gap"), " (grey) — when we lack data we say so, ",
+                html.Strong("Adequate"), " (green).",
+            ],
+            className="intro-rationale",
+        ),
         html.Ol(
             [
                 html.Li("Click a red or orange district on the map (or pick from the list)."),
-                html.Li("Read its health burden + how many trusted hospitals exist there."),
-                html.Li("See specialty gaps and trusted-hospital options for surgical missions."),
+                html.Li("Read its NFHS-5 health burden and trusted-hospital count."),
+                html.Li("Spot specialty gaps via the 12-bucket coverage roll-up."),
             ]
         ),
+        html.A(
+            ["See tiering rules + Census/NFHS strategy →"],
+            href="/methodology#desert-tiering",
+            className="intro-link",
+        ),
     ],
-    className="howto-strip",
-)
-
-WHY_THESE_TIERS = dbc.Card(
-    dbc.CardBody(
-        [
-            dbc.Row(
-                [
-                    dbc.Col(
-                        [
-                            html.Strong("Why four tiers, not one number? "),
-                            html.Span(
-                                "We refuse to confuse \"no facilities crawled\" with \"no need.\" ",
-                                className="text-muted small",
-                            ),
-                            html.Br(),
-                            html.Span(
-                                "Confirmed Desert (red) — high health burden, trusted hospitals "
-                                "exist but they're outnumbered. ",
-                                className="text-muted small",
-                            ),
-                            html.Span(
-                                "Likely Desert (orange) — ≤2 trusted hospitals in a high-burden "
-                                "district. ",
-                                className="text-muted small",
-                            ),
-                            html.Span(
-                                "Data Gap (grey) — we don't have enough data to score this "
-                                "district yet (no facility match or no NFHS sample). ",
-                                className="text-muted small",
-                            ),
-                            html.Span(
-                                "Adequate (green) — supply matches need.",
-                                className="text-muted small",
-                            ),
-                        ],
-                        md=10,
-                    ),
-                    dbc.Col(
-                        dbc.NavLink(
-                            ["See full methodology ", html.I(className="fas fa-arrow-right ms-1")],
-                            href="/methodology",
-                            className="small text-end",
-                        ),
-                        md=2,
-                        className="text-end",
-                    ),
-                ]
-            )
-        ]
-    ),
-    className="mb-3 border-start border-warning border-3 shadow-sm",
+    className="intro-card",
 )
 
 
@@ -320,8 +287,7 @@ def layout():
                 "click a district on the map (or a row in the table) to see the evidence.",
                 className="text-muted mb-2",
             ),
-            HOWTO_STRIP,
-            WHY_THESE_TIERS,
+            INTRO_CARD,
             dcc.Store(id="desert-selected-store"),
             dbc.Row(
                 [

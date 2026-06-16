@@ -59,9 +59,21 @@ def _facility_label(facility_pk: str) -> str | None:
 # Static "Why this ranking" banner (mirrors the trust-board / desert banners)
 # ──────────────────────────────────────────────────────────────────────────────
 
-HOWTO_STRIP = html.Div(
+INTRO_CARD = html.Div(
     [
-        html.Div("What you can do here", className="howto-title"),
+        html.Div("Find the right facility for a specific clinical need", className="intro-title"),
+        html.Div(
+            [
+                "Composite score = ",
+                html.Strong("0.40 · trust + 0.40 · semantic match + 0.20 · proximity"),
+                ", with a 30-point penalty for Red-band facilities and 15 for "
+                "self-contradicting records. Match runs against a Vector Search "
+                "index of 9,863 facilities (",
+                html.Code("databricks-gte-large-en"),
+                "). Snippets are literal text from the source — no LLM rewrites.",
+            ],
+            className="intro-rationale",
+        ),
         html.Ol(
             [
                 html.Li("Type a clinical need in plain English and pick a state."),
@@ -69,51 +81,13 @@ HOWTO_STRIP = html.Div(
                 html.Li("Review the top 10 with cited snippets, then shortlist or refer."),
             ]
         ),
+        html.A(
+            ["See ranking formula + Vector Search setup →"],
+            href="/methodology#referral-ranking",
+            className="intro-link",
+        ),
     ],
-    className="howto-strip",
-)
-
-WHY_THIS_RANKING = dbc.Card(
-    dbc.CardBody(
-        [
-            dbc.Row(
-                [
-                    dbc.Col(
-                        [
-                            html.Strong("How we rank — and why we don't hide weak matches. ",
-                                        className="me-1"),
-                            html.Span(
-                                "Three signals, all transparent: ",
-                                className="text-muted small",
-                            ),
-                            html.Span(
-                                "Trust (40%) — the same evidence-cited score from the Trust "
-                                "Desk; Word match (40%) — semantic similarity between your "
-                                "query and the facility's claim text; Distance (20%) — how "
-                                "far the facility is from your origin (closer wins). "
-                                "Low-trust (Red) facilities lose 30 points; self-contradicting "
-                                "records lose 15. Snippets you see are literal substrings — "
-                                "no LLM rewrites. If we can't find a high-trust match we say "
-                                "so in the banner above the results.",
-                                className="text-muted small",
-                            ),
-                        ],
-                        md=10,
-                    ),
-                    dbc.Col(
-                        dbc.NavLink(
-                            ["See full methodology ", html.I(className="fas fa-arrow-right ms-1")],
-                            href="/methodology",
-                            className="small text-end",
-                        ),
-                        md=2,
-                        className="text-end",
-                    ),
-                ]
-            )
-        ]
-    ),
-    className="mb-3 border-start border-info border-3 shadow-sm",
+    className="intro-card",
 )
 
 
@@ -135,8 +109,7 @@ def layout():
                 "instead of being hidden.",
                 className="text-muted small mb-2",
             ),
-            HOWTO_STRIP,
-            WHY_THIS_RANKING,
+            INTRO_CARD,
             dcc.Location(id="referral-url", refresh=False),
             dcc.Store(id="referral-from-facility", data=None),
             dcc.Store(id="referral-results-store", data=None),

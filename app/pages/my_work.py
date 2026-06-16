@@ -24,18 +24,36 @@ TAB_TO_ACTIONS = {
 
 
 def layout():
+    intro = html.Div(
+        [
+            html.Div("Your private planning workspace", className="intro-title"),
+            html.Div(
+                [
+                    "Every action you take across the app — notes, shortlists, flags, "
+                    "referrals — persists to ",
+                    html.Code("workspace.facilitylens_gold.user_reviews"),
+                    " keyed by user. Notes and shortlists are private; flags route to "
+                    "the Data Readiness Desk for steward triage.",
+                ],
+                className="intro-rationale",
+            ),
+            html.Ol(
+                [
+                    html.Li("Filter by tab — All, Notes, Shortlist, or Flagged."),
+                    html.Li("Click any facility name to jump back to its detail page."),
+                    html.Li("Export the lot as CSV when you're ready to share."),
+                ]
+            ),
+        ],
+        className="intro-card",
+    )
     return dbc.Container(
         [
             html.H3(
                 [html.I(className="fas fa-clipboard-list me-2"), "My Work"],
                 className="mb-1",
             ),
-            html.P(
-                "Everything you save while exploring lands here. Notes are private to you, "
-                "shortlists are facilities to follow up on, and any facility you flag goes to "
-                "the data stewards on the Data Readiness Desk for review.",
-                className="text-muted mb-3",
-            ),
+            intro,
             dbc.Tabs(
                 [
                     dbc.Tab(label="All actions", tab_id="tab-all"),

@@ -47,56 +47,37 @@ ORDER BY state
 """
 
 
-# --- Page header explainers --------------------------------------------------
+# --- Page-intro combo card --------------------------------------------------
 
-HOWTO_STRIP = html.Div(
+INTRO_CARD = html.Div(
     [
-        html.Div("What you can do here", className="howto-title"),
+        html.Div("Browse 10,088 facilities, ranked by trust score", className="intro-title"),
+        html.Div(
+            [
+                "Trust = 0.40 · domain diversity + 0.25 · completeness + 0.20 · text "
+                "specificity + 0.10 · digital activity + 0.05 · authoritative source, "
+                "minus 20 if the record contradicts itself. Bands: ",
+                html.Strong("Green ≥ 70"), ", ",
+                html.Strong("Amber 40–69"), ", ",
+                html.Strong("Red < 40"),
+                ".",
+            ],
+            className="intro-rationale",
+        ),
         html.Ol(
             [
                 html.Li("Search by name, city, or capability (e.g. cardiac, dialysis)."),
-                html.Li("Open a facility to see the trust score broken down — every claim cited."),
-                html.Li("Save a note, shortlist it, or refer a patient elsewhere."),
+                html.Li("Open a facility to see its 5-component breakdown and every cited URL."),
+                html.Li("Save a note, shortlist it, or kick off a referral."),
             ]
         ),
+        html.A(
+            ["See the formula and EDA evidence →"],
+            href="/methodology#trust-formula",
+            className="intro-link",
+        ),
     ],
-    className="howto-strip",
-)
-
-WHY_THIS_SCORE = dbc.Card(
-    dbc.CardBody(
-        [
-            dbc.Row(
-                [
-                    dbc.Col(
-                        [
-                            html.Strong("How we score every facility ", className="me-1"),
-                            html.Span(
-                                "We blend five signals: how many independent websites mention "
-                                "the facility (40%), how complete its profile is (25%), how "
-                                "specific its claims are (20%), how recently it was active "
-                                "online (10%), and whether a government / hospital site lists "
-                                "it (5%). Records that contradict themselves (e.g. 1,200 beds "
-                                "with 1 doctor) lose 20 points.",
-                                className="text-muted small",
-                            ),
-                        ],
-                        md=10,
-                    ),
-                    dbc.Col(
-                        dbc.NavLink(
-                            ["See full methodology ", html.I(className="fas fa-arrow-right ms-1")],
-                            href="/methodology",
-                            className="small text-end",
-                        ),
-                        md=2,
-                        className="text-end",
-                    ),
-                ]
-            )
-        ]
-    ),
-    className="mb-3 border-start border-primary border-3 shadow-sm",
+    className="intro-card",
 )
 
 
@@ -112,8 +93,7 @@ def layout():
                 "are corroborated. Click any row to inspect the underlying evidence.",
                 className="text-muted mb-2",
             ),
-            HOWTO_STRIP,
-            WHY_THIS_SCORE,
+            INTRO_CARD,
             dbc.Row(
                 [
                     dbc.Col(
