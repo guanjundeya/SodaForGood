@@ -47,7 +47,21 @@ ORDER BY state
 """
 
 
-# --- Inline "Why this score" card --------------------------------------------
+# --- Page header explainers --------------------------------------------------
+
+HOWTO_STRIP = html.Div(
+    [
+        html.Div("What you can do here", className="howto-title"),
+        html.Ol(
+            [
+                html.Li("Search by name, city, or capability (e.g. cardiac, dialysis)."),
+                html.Li("Open a facility to see the trust score broken down — every claim cited."),
+                html.Li("Save a note, shortlist it, or refer a patient elsewhere."),
+            ]
+        ),
+    ],
+    className="howto-strip",
+)
 
 WHY_THIS_SCORE = dbc.Card(
     dbc.CardBody(
@@ -56,13 +70,14 @@ WHY_THIS_SCORE = dbc.Card(
                 [
                     dbc.Col(
                         [
-                            html.Strong("Why a trust score? ", className="me-1"),
+                            html.Strong("How we score every facility ", className="me-1"),
                             html.Span(
-                                "Each facility is crawled from multiple sources of varying "
-                                "quality. We combine 5 signals — domain diversity (40%), "
-                                "completeness (25%), text specificity (20%), digital "
-                                "activity (10%), authoritative source (5%) — minus a 20-point "
-                                "penalty for internally contradictory records.",
+                                "We blend five signals: how many independent websites mention "
+                                "the facility (40%), how complete its profile is (25%), how "
+                                "specific its claims are (20%), how recently it was active "
+                                "online (10%), and whether a government / hospital site lists "
+                                "it (5%). Records that contradict themselves (e.g. 1,200 beds "
+                                "with 1 doctor) lose 20 points.",
                                 className="text-muted small",
                             ),
                         ],
@@ -97,6 +112,7 @@ def layout():
                 "are corroborated. Click any row to inspect the underlying evidence.",
                 className="text-muted mb-2",
             ),
+            HOWTO_STRIP,
             WHY_THIS_SCORE,
             dbc.Row(
                 [
@@ -147,8 +163,8 @@ def layout():
                         dcc.Dropdown(
                             id="tb-sort",
                             options=[
-                                {"label": "Trust score (high → low)", "value": "score_desc"},
-                                {"label": "Trust score (low → high)", "value": "score_asc"},
+                                {"label": "Most trusted first", "value": "score_desc"},
+                                {"label": "Least trusted first", "value": "score_asc"},
                                 {"label": "Name (A → Z)", "value": "name"},
                             ],
                             value="score_desc",

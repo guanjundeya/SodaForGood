@@ -59,6 +59,20 @@ def _facility_label(facility_pk: str) -> str | None:
 # Static "Why this ranking" banner (mirrors the trust-board / desert banners)
 # ──────────────────────────────────────────────────────────────────────────────
 
+HOWTO_STRIP = html.Div(
+    [
+        html.Div("What you can do here", className="howto-title"),
+        html.Ol(
+            [
+                html.Li("Type a clinical need in plain English and pick a state."),
+                html.Li("Read the honesty banner — it tells you upfront if matches are weak."),
+                html.Li("Review the top 10 with cited snippets, then shortlist or refer."),
+            ]
+        ),
+    ],
+    className="howto-strip",
+)
+
 WHY_THIS_RANKING = dbc.Card(
     dbc.CardBody(
         [
@@ -66,20 +80,21 @@ WHY_THIS_RANKING = dbc.Card(
                 [
                     dbc.Col(
                         [
-                            html.Strong("How we rank ", className="me-1"),
+                            html.Strong("How we rank — and why we don't hide weak matches. ",
+                                        className="me-1"),
                             html.Span(
-                                "three deterministic signals, no LLM rerank — ",
+                                "Three signals, all transparent: ",
                                 className="text-muted small",
                             ),
                             html.Span(
-                                "Trust (40%) + Match (40%) + Proximity (20%), minus a "
-                                "30-point Red-band penalty and 15 for self-contradicting "
-                                "records. Trust comes from T1's evidence-cited score; "
-                                "match is Vector Search hybrid (BM25 + dense embedding) "
-                                "over 9,863 facilities; proximity decays exponentially "
-                                "from your origin (50 km half-weight). Result snippets "
-                                "are literal substrings of the source claim text — "
-                                "never LLM-generated narrative.",
+                                "Trust (40%) — the same evidence-cited score from the Trust "
+                                "Desk; Word match (40%) — semantic similarity between your "
+                                "query and the facility's claim text; Distance (20%) — how "
+                                "far the facility is from your origin (closer wins). "
+                                "Low-trust (Red) facilities lose 30 points; self-contradicting "
+                                "records lose 15. Snippets you see are literal substrings — "
+                                "no LLM rewrites. If we can't find a high-trust match we say "
+                                "so in the banner above the results.",
                                 className="text-muted small",
                             ),
                         ],
@@ -120,6 +135,7 @@ def layout():
                 "instead of being hidden.",
                 className="text-muted small mb-2",
             ),
+            HOWTO_STRIP,
             WHY_THIS_RANKING,
             dcc.Location(id="referral-url", refresh=False),
             dcc.Store(id="referral-from-facility", data=None),
@@ -168,9 +184,9 @@ def layout():
                                         dbc.RadioItems(
                                             id="referral-origin-mode",
                                             options=[
-                                                {"label": "Facility (deep-link)", "value": "facility"},
-                                                {"label": "Pincode",              "value": "pincode"},
-                                                {"label": "State only",           "value": "state_only"},
+                                                {"label": "Another facility", "value": "facility"},
+                                                {"label": "Patient's pincode", "value": "pincode"},
+                                                {"label": "State only",        "value": "state_only"},
                                             ],
                                             value="state_only",
                                             inline=True,
@@ -268,7 +284,7 @@ def _swap_origin_input(mode, from_pk):
     base_style = {"maxWidth": "240px"}
     if mode == "pincode":
         return {**base_style, "display": "block"}, html.Em(
-            "We'll rank by haversine distance from this pincode's facility centroid.",
+            "We'll rank by distance from the patient's pincode (closer wins).",
             className="text-muted",
         )
     if mode == "facility":
@@ -278,12 +294,16 @@ def _swap_origin_input(mode, from_pk):
                     html.Span([html.Strong("From: "), label]))
         return ({**base_style, "display": "none"},
                 html.Em(
-                    "Open this page from a facility's page (using the “Refer this "
-                    "patient elsewhere” button) to use Flow A.",
+                    "Open this page from a facility's detail card (using the "
+                    "“Refer this patient elsewhere” button) to rank by distance "
+                    "from that facility.",
                     className="text-muted",
                 ))
     return ({**base_style, "display": "none"},
-            html.Span("Ranking by trust + match only.", className="text-muted"))
+            html.Span(
+                "Ranking by trust + word match only — no distance penalty.",
+                className="text-muted",
+            ))
 
 
 # ──────────────────────────────────────────────────────────────────────────────

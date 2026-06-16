@@ -73,14 +73,14 @@ TAGLINE = dbc.Container(
                 html.Div(
                     [
                         html.Small(
-                            "Evidence-cited trust scores + medical-desert intelligence — ",
+                            "Helping Virtue Foundation plan surgical missions across India — ",
                             className="text-muted",
                         ),
                         html.Small(
                             [
                                 dbc.Badge("10,088 facilities", color="light", text_color="dark", className="me-1"),
                                 dbc.Badge("706 districts",     color="light", text_color="dark", className="me-1"),
-                                dbc.Badge("4 hackathon tracks", color="info", className="me-1"),
+                                dbc.Badge("every claim cited", color="info", className="me-1"),
                             ]
                         ),
                     ]

@@ -254,10 +254,9 @@ def _audit_panel():
                     className="mb-1",
                 ),
                 html.P(
-                    "Nine columns the data lies about by default. Read across each row: "
-                    "how often is it missing, does it contradict itself, what should the "
-                    "app do about it. Refreshes when scripts/gold/03_data_quality_report.sql "
-                    "is rerun.",
+                    "Nine columns the dataset lies about by default. Each row shows how "
+                    "often the column is missing, whether it contradicts itself, which "
+                    "track depends on it, and what the app does about it.",
                     className="text-muted small mb-3",
                 ),
                 table,
@@ -453,8 +452,9 @@ def _genie_panel():
                     className="mb-1",
                 ),
                 html.P(
-                    "Long-tail questions the audit table doesn't pre-compute. Genie "
-                    "answers in plain English over silver + gold (never bronze).",
+                    "Genie answers free-form questions in plain English over our silver "
+                    "and gold tables (it can't read raw bronze). Use it for the long-tail "
+                    "questions the audit table above doesn't pre-compute.",
                     className="text-muted small mb-2",
                 ),
                 sample_chips,
@@ -471,6 +471,19 @@ def _genie_panel():
 # ──────────────────────────────────────────────────────────────────────────────
 
 def layout():
+    howto = html.Div(
+        [
+            html.Div("What you can do here", className="howto-title"),
+            html.Ol(
+                [
+                    html.Li("See the 9 columns the dataset lies about — missing %, contradictions, who they affect."),
+                    html.Li("Triage facilities planners flagged as wrong: verify, mark for fix, or dismiss."),
+                    html.Li("Ask Genie a free-form question over silver + gold — no SQL needed."),
+                ]
+            ),
+        ],
+        className="howto-strip",
+    )
     return dbc.Container(
         [
             html.H3(
@@ -483,6 +496,7 @@ def layout():
                 "you what is empirically broken in the wild.",
                 className="text-muted mb-3",
             ),
+            howto,
             _hero_strip(),
             _audit_panel(),
             _inbox_panel(),

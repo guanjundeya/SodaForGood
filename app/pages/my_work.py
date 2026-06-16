@@ -31,8 +31,9 @@ def layout():
                 className="mb-1",
             ),
             html.P(
-                "Your planning workspace. Facilities you've shortlisted, flagged for review, "
-                "or added notes to. Export as CSV when you're ready to share with your team.",
+                "Everything you save while exploring lands here. Notes are private to you, "
+                "shortlists are facilities to follow up on, and any facility you flag goes to "
+                "the data stewards on the Data Readiness Desk for review.",
                 className="text-muted mb-3",
             ),
             dbc.Tabs(
@@ -66,8 +67,7 @@ def layout():
                     ),
                     dbc.Col(
                         html.Small(
-                            "Actions persist across sessions. "
-                            "Your work is stored in Databricks.",
+                            "Your work persists across sessions and is private to you.",
                             className="text-muted",
                         ),
                         md=9,

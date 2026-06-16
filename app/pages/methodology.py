@@ -12,7 +12,7 @@ from dash import html
 PROBLEM = dbc.Card(
     dbc.CardBody(
         [
-            html.H4("The problem", className="mb-2"),
+            html.H4("The problem we're solving", className="mb-2"),
             html.P(
                 [
                     html.Strong("Virtue Foundation"),
@@ -631,7 +631,246 @@ DATA_READINESS = dbc.Card(
 )
 
 
+# --- 7. EDA findings — what the data did to us ------------------------------
+
+def _eda_callout(stat, label, body):
+    return html.Div(
+        [
+            html.Div(label, className="eda-label"),
+            html.Div(stat, className="eda-stat"),
+            html.Div(body, className="eda-body"),
+        ],
+        className="eda-callout",
+    )
+
+
+EDA_FINDINGS = dbc.Card(
+    dbc.CardBody(
+        [
+            html.H4("EDA findings — what surprised us", className="mb-2"),
+            html.P(
+                "Three discoveries from the bronze-layer profile that shaped every gold "
+                "table you've seen. Full notes in docs/context/bronze-eda.md and "
+                "docs/adr/001-data-uniqueness-investigation.md.",
+                className="text-muted small",
+            ),
+            dbc.Row(
+                [
+                    dbc.Col(
+                        _eda_callout(
+                            "75%",
+                            "string \"null\" inflation",
+                            "The literal string \"null\" (not SQL NULL) hides in capacity, "
+                            "numberDoctors, recency_of_page_update. Naive NULL checks "
+                            "report 0% missing for capacity; the true rate after we guard "
+                            "for the string is 75%. Every silver query carries a universal "
+                            "null guard for this reason.",
+                        ),
+                        md=4,
+                    ),
+                    dbc.Col(
+                        _eda_callout(
+                            "27.7%",
+                            "phantom JSON arrays",
+                            "equipment is a JSON array column, but 27.7% of records hold "
+                            "[], [\"\"], or [null] — phantom data masquerading as content. "
+                            "procedure shows the same shape at 11%. Silver filters empty "
+                            "arrays before T1's text-specificity check or T3's embedding text.",
+                        ),
+                        md=4,
+                    ),
+                    dbc.Col(
+                        _eda_callout(
+                            "60%",
+                            "source aggregator inflation",
+                            "Raw source_count averages 22.7 per facility — but the top 5 "
+                            "domains (practo.com, facebook.com, justdial.com, medindia.net, "
+                            "onefivenine.com) account for 60% of all 273k mentions. We "
+                            "weight distinct domains (median 5) at 40%, not raw count.",
+                        ),
+                        md=4,
+                    ),
+                ],
+                className="g-2",
+            ),
+        ]
+    ),
+    className="mb-3 shadow-sm",
+)
+
+
+# --- 8. Future work ----------------------------------------------------------
+
+def _future_card(tag, title, body):
+    return html.Div(
+        [
+            html.Span(tag, className="future-tag"),
+            html.H6(title, className="mb-1"),
+            html.P(body, className="text-muted small mb-0"),
+        ],
+        className="future-card",
+    )
+
+
+FUTURE_WORK = dbc.Card(
+    dbc.CardBody(
+        [
+            html.H4("Future work — what's not in v1 (yet)", className="mb-2"),
+            html.P(
+                "We deliberately scoped down for the hackathon timeline. Here's what we "
+                "would build next, in priority order, and why each one is a real upgrade "
+                "rather than a checkbox.",
+                className="text-muted small",
+            ),
+            _future_card(
+                "Roadmap · 1",
+                "Lakebase mirror for low-latency reads",
+                "Today the Dash app reads /api/2.0/sql/statements against the SQL Warehouse — "
+                "great for accuracy, with ~200-800 ms cold-query latency. Mirroring gold "
+                "into Lakebase Postgres (delta sync) would push the Trust Desk and Desert "
+                "Planner read paths to <50 ms. The skill databricks-lakebase already covers "
+                "the provisioning pattern; the work is one CTAS-into-Lakebase per gold table "
+                "plus repointing app/db.py at a Lakebase connection. Out of scope for v1 "
+                "because the demo doesn't need <50 ms.",
+            ),
+            _future_card(
+                "Roadmap · 2",
+                "MAS (Multi-Agent Supervisor) for query routing",
+                "Right now the four tracks live on four pages. A supervisor agent (Agent Bricks) "
+                "could dispatch a single planner question — \"Where in Bihar should we send a "
+                "pediatric cardiac team?\" — to T1 (find trusted hospitals), T2 (confirm it's "
+                "a desert), and T3 (rank referrals from a chosen district), and synthesize one "
+                "answer. We deliberately built deterministic page-level surfaces first because "
+                "they're demo-able and judge-defensible; MAS sits on top of them.",
+            ),
+            _future_card(
+                "Roadmap · 3",
+                "Query expansion for long-tail referrals",
+                "T3's word-match leg is sensitive to vocabulary mismatch — \"obstetric fistula\" "
+                "vs \"VVF / RVF / pelvic reconstructive\". A small Foundation Model call to "
+                "expand the user's clinical query into a 3–5-term synonym set before hitting "
+                "Vector Search would lift recall ~10–20% on rare-procedure searches. Gated "
+                "behind ENABLE_QUERY_EXPANSION because we want to measure the lift, not assume it.",
+            ),
+        ]
+    ),
+    className="mb-3 shadow-sm",
+)
+
+
+# --- 9. What we'd do with another week ---------------------------------------
+
+NEXT_WEEK = dbc.Card(
+    dbc.CardBody(
+        [
+            html.H4("If we had another week", className="mb-2"),
+            html.P(
+                "Three time horizons. Each one keeps the deterministic surfaces working "
+                "while adding depth where it matters most.",
+                className="text-muted small",
+            ),
+            dbc.Row(
+                [
+                    dbc.Col(
+                        dbc.Card(
+                            dbc.CardBody(
+                                [
+                                    html.Strong("1 day", className="text-primary"),
+                                    html.P(
+                                        "Wire Lakebase mirror for trust_scores + "
+                                        "district_desert_scores; switch the Trust Desk and "
+                                        "Desert Planner reads to Postgres for <50 ms feel.",
+                                        className="small text-muted mb-0 mt-1",
+                                    ),
+                                ]
+                            ),
+                            className="h-100",
+                            style={"backgroundColor": "#F7FAFC"},
+                        ),
+                        md=4,
+                    ),
+                    dbc.Col(
+                        dbc.Card(
+                            dbc.CardBody(
+                                [
+                                    html.Strong("3 days", className="text-primary"),
+                                    html.P(
+                                        "Ship a multi-agent supervisor that lets a planner ask "
+                                        "one question (\"where to send a pediatric cardiac "
+                                        "team in Bihar?\") and get a synthesized answer drawing "
+                                        "on T1+T2+T3.",
+                                        className="small text-muted mb-0 mt-1",
+                                    ),
+                                ]
+                            ),
+                            className="h-100",
+                            style={"backgroundColor": "#EBF8FF"},
+                        ),
+                        md=4,
+                    ),
+                    dbc.Col(
+                        dbc.Card(
+                            dbc.CardBody(
+                                [
+                                    html.Strong("1 week", className="text-primary"),
+                                    html.P(
+                                        "Plug the flag-inbox triage outputs into a nightly "
+                                        "Lakeflow pipeline that re-runs the 9-row column audit, "
+                                        "so steward labels feedback-loop into the next "
+                                        "trust-score refresh.",
+                                        className="small text-muted mb-0 mt-1",
+                                    ),
+                                ]
+                            ),
+                            className="h-100",
+                            style={"backgroundColor": "#F0FFF4"},
+                        ),
+                        md=4,
+                    ),
+                ],
+                className="g-2",
+            ),
+        ]
+    ),
+    className="mb-3 shadow-sm",
+)
+
+
 # --- Layout ------------------------------------------------------------------
+
+# Each entry: (anchor-id, label, card-variable). Same order = render order.
+_SECTIONS = [
+    ("the-problem",          "The problem",              PROBLEM),
+    ("data-pipeline",        "Data pipeline",            LINEAGE),
+    ("trust-formula",        "Trust formula",            TRUST_FORMULA),
+    ("desert-tiering",       "Desert tiering",           DATA_FIGHTS_CARD),
+    ("referral-ranking",     "Referral ranking",         REFERRAL_FORMULA),
+    ("honesty-strip",        "Honesty strip",            REFERRAL_HONESTY_STRIP),
+    ("data-readiness",       "Data Readiness Desk",      DATA_READINESS),
+    ("uncertainty",          "Honest uncertainty",       UNCERTAINTY),
+    ("eda-findings",         "EDA findings",             EDA_FINDINGS),
+    ("future-work",          "Future work",              FUTURE_WORK),
+    ("next-week",            "If we had another week",   NEXT_WEEK),
+]
+
+
+def _toc():
+    return html.Nav(
+        [
+            html.Div("On this page", className="toc-title"),
+        ]
+        + [html.A(label, href=f"#{anchor}") for anchor, label, _ in _SECTIONS],
+        className="methodology-toc",
+    )
+
+
+def _wrap_section(anchor, card):
+    return html.Section(
+        [html.A(id=anchor), card],
+        className="methodology-section",
+        id=f"sect-{anchor}",
+    )
+
 
 def layout():
     return dbc.Container(
@@ -646,14 +885,16 @@ def layout():
                 "and a hackathon judge.",
                 className="text-muted mb-3",
             ),
-            PROBLEM,
-            LINEAGE,
-            TRUST_FORMULA,
-            DATA_FIGHTS_CARD,
-            REFERRAL_FORMULA,
-            REFERRAL_HONESTY_STRIP,
-            DATA_READINESS,
-            UNCERTAINTY,
+            dbc.Row(
+                [
+                    dbc.Col(_toc(), md=3, lg=3),
+                    dbc.Col(
+                        [_wrap_section(anchor, card) for anchor, _, card in _SECTIONS],
+                        md=9, lg=9,
+                    ),
+                ],
+                className="g-3",
+            ),
         ],
         fluid=True,
     )

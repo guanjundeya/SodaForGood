@@ -240,6 +240,20 @@ LIMIT 1
 
 # --- Static UI bits ----------------------------------------------------------
 
+HOWTO_STRIP = html.Div(
+    [
+        html.Div("What you can do here", className="howto-title"),
+        html.Ol(
+            [
+                html.Li("Click a red or orange district on the map (or pick from the list)."),
+                html.Li("Read its health burden + how many trusted hospitals exist there."),
+                html.Li("See specialty gaps and trusted-hospital options for surgical missions."),
+            ]
+        ),
+    ],
+    className="howto-strip",
+)
+
 WHY_THESE_TIERS = dbc.Card(
     dbc.CardBody(
         [
@@ -249,17 +263,27 @@ WHY_THESE_TIERS = dbc.Card(
                         [
                             html.Strong("Why four tiers, not one number? "),
                             html.Span(
-                                "We separate ",
-                                className="text-muted",
+                                "We refuse to confuse \"no facilities crawled\" with \"no need.\" ",
+                                className="text-muted small",
                             ),
-                            html.Em("low supply ", className="text-muted"),
-                            html.Span("from ", className="text-muted"),
-                            html.Em("no data. ", className="text-muted"),
+                            html.Br(),
                             html.Span(
-                                "Confirmed Desert (red) = trusted hospitals exist but burden is high. "
-                                "Likely Desert (orange) = ≤2 trusted hospitals in a high-burden district. "
-                                "Data Gap (grey) = no facility match or no NFHS sample — \"we don't know\", "
-                                "not \"low desert\". Adequate (green) = supply matches need.",
+                                "Confirmed Desert (red) — high health burden, trusted hospitals "
+                                "exist but they're outnumbered. ",
+                                className="text-muted small",
+                            ),
+                            html.Span(
+                                "Likely Desert (orange) — ≤2 trusted hospitals in a high-burden "
+                                "district. ",
+                                className="text-muted small",
+                            ),
+                            html.Span(
+                                "Data Gap (grey) — we don't have enough data to score this "
+                                "district yet (no facility match or no NFHS sample). ",
+                                className="text-muted small",
+                            ),
+                            html.Span(
+                                "Adequate (green) — supply matches need.",
                                 className="text-muted small",
                             ),
                         ],
@@ -296,6 +320,7 @@ def layout():
                 "click a district on the map (or a row in the table) to see the evidence.",
                 className="text-muted mb-2",
             ),
+            HOWTO_STRIP,
             WHY_THESE_TIERS,
             dcc.Store(id="desert-selected-store"),
             dbc.Row(
@@ -552,15 +577,15 @@ def _build_table(df):
         id="desert-table",
         data=table_df.to_dict("records"),
         columns=[
-            {"name": "Tier",                  "id": "desert_tier"},
-            {"name": "District",              "id": "nfhs_district_display"},
-            {"name": "State",                 "id": "nfhs_state_display"},
-            {"name": "Desert score",          "id": "desert_score",          "type": "numeric"},
-            {"name": "Health burden",         "id": "health_burden_index",   "type": "numeric"},
-            {"name": "Hospitals / 100k",      "id": "hospitals_per_100k",    "type": "numeric"},
-            {"name": "Avg trust",             "id": "avg_trust_score",       "type": "numeric"},
-            {"name": "Trusted hospitals",     "id": "hospital_count_trusted", "type": "numeric"},
-            {"name": "% public",              "id": "public_hospital_share", "type": "numeric"},
+            {"name": "Tier",                              "id": "desert_tier"},
+            {"name": "District",                          "id": "nfhs_district_display"},
+            {"name": "State",                             "id": "nfhs_state_display"},
+            {"name": "Need score",                        "id": "desert_score",          "type": "numeric"},
+            {"name": "Health burden (NFHS-5)",            "id": "health_burden_index",   "type": "numeric"},
+            {"name": "Trusted hospitals / 100k",          "id": "hospitals_per_100k",    "type": "numeric"},
+            {"name": "Avg trust score",                   "id": "avg_trust_score",       "type": "numeric"},
+            {"name": "Trusted hospitals",                 "id": "hospital_count_trusted", "type": "numeric"},
+            {"name": "Public hospitals (share)",          "id": "public_hospital_share", "type": "numeric"},
         ],
         page_size=15,
         sort_action="native",
