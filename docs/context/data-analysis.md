@@ -1,3 +1,7 @@
+> **ARCHIVED — 2026-06-16.** Superseded by [`silver-design.md`](silver-design.md) for design decisions, drop-list, derivations, and the canonical trust formula. The coverage stats in §5–8 below were measured on the raw catalog before junk filtering and are stale; use `bronze-eda.md` for column-level numbers and `silver-design.md` for join coverage. Kept here for the qualitative narrative (free-text patterns §6, source provenance §5) which is still useful background reading.
+
+---
+
 # Data Analysis: Virtue Foundation Healthcare Facility Dataset
 
 **Catalog**: `databricks_virtue_foundation_dataset_dais_2026.virtue_foundation_dataset`

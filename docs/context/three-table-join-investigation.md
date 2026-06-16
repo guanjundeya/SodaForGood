@@ -1,3 +1,7 @@
+> **ARCHIVED — 2026-06-16.** Folded into [`silver-design.md`](silver-design.md) §5 (district + state name normalization) and §7 (canonical join SQL). The numeric findings here (1,554 facilities lost, 86 fan-out rows, etc.) are still authoritative — they're cited in `silver-design.md`. Read this doc for the diagnostic detail behind the mapping table; build from `silver-design.md`.
+
+---
+
 # Three-Table Join Investigation Report
 
 **Date**: 2026-06-15  

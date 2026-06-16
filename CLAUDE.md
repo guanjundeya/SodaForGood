@@ -40,8 +40,11 @@ You are a **human hackathon coach** — experienced, opinionated, but collaborat
 | **Workspace URL** | `https://dbc-728fcaa0-4c43.cloud.databricks.com` |
 | **CLI profile** | `hackathon` |
 | **SQL Warehouse** | `bbb24d4d4d3c9e07` (Serverless Starter) |
-| **UC schema (all tables)** | `workspace.facilitylens` |
-| **SQL Warehouse (app reads)** | All app reads/writes via Databricks SQL Statements API against `workspace.facilitylens.*` |
+| **Bronze (read-only)** | `workspace.facilitylens_bronze.*` |
+| **Silver (typed/joined/tagged)** | `workspace.facilitylens_silver.*` |
+| **Gold (analytical outputs)** | `workspace.facilitylens_gold.*` |
+| **Reference Volume** | `/Volumes/workspace/facilitylens_bronze/reference/` (e.g. `census2011.csv`, already uploaded) |
+| **Lakebase (app reads)** | database `facilitylens`, default schema `public` (synced from UC gold) |
 
 Always pass `--profile hackathon` to CLI commands.
 
@@ -64,8 +67,8 @@ Always pass `--profile hackathon` to CLI commands.
    WHERE col != 'null' AND TRIM(col) != '' AND col IS NOT NULL
    ```
 2. **True missing rates** (after filter): `numberDoctors` 64%, `capacity` 75%, `yearEstablished` 52%, `recency_of_page_update` 65%.
-3. **Free-text fields** (`capability`, `procedure`, `equipment`) are JSON arrays stored as strings. 11% of `procedure` values are phantom (`[]`, `[""]`).
-4. **`source_ids`** is a comma-delimited STRING — count via `SIZE(SPLIT(source_ids, ','))`, capped ~50.
+3. **Free-text fields** (`capability`, `procedure`, `equipment`, `specialties`, `phone_numbers`, `source_urls`, `source_types`, `source_ids`) are **JSON arrays stored as strings**. Parse with `TRY_CAST(FROM_JSON(col, 'array<string>') AS array<string>)`. ~99.7% parse rate. Phantom rates: `procedure` 11.0%, `equipment` 27.7% (broad def), `capability` 0.3%.
+4. **`source_ids`** is a **JSON array** of strings (not comma-delimited — earlier docs were wrong). Count via `SIZE(FROM_JSON(source_ids, 'array<string>'))`, capped at 50 by the FDR pipeline.
 5. **Source count is inflated by aggregators** (Practo / Facebook / JustDial dominate). Domain diversity (distinct domains in `source_urls`) is the stronger signal.
 6. **NFHS-5**: `district_name` and `state_ut` have trailing spaces — always `TRIM()`. STRING columns contain `*` (suppressed) and `(n)` (estimated) values — only aggregate DOUBLE columns.
 7. **Pincode fan-out**: 7.7% of pincodes map to 2+ districts. Always deduplicate to `FIRST(district)` per pincode and expose `geo_confidence`.
@@ -73,136 +76,80 @@ Always pass `--profile hackathon` to CLI commands.
 9. **`cluster_size` does not exist** — only `cluster_id`. Derive size with a CTE: `SELECT cluster_id, COUNT(*) FROM facilities GROUP BY cluster_id`. 99% of facilities are singletons; cluster signal is weak.
 10. **Anomalous data**: large hospitals (1,391-bed Medanta) report `numberDoctors=1` — pipeline default, not real. Surface via `consistency_flag`.
 
-Full analysis: `docs/context/data-analysis.md`. EDA conclusions: `docs/adr/001-data-uniqueness-investigation.md`.
+Canonical pipeline design: `docs/context/silver-design.md` (silver foundation) + `docs/context/gold-design.md` (gold tables, trust formula, tier rules). Track-specific UI + justification: `docs/track1-plan.md` (Trust Desk), `docs/track2-plan.md` (Desert Planner). Column-level profile: `docs/context/bronze-eda.md` and `docs/context/bronze-structure.md`. EDA conclusions: `docs/adr/001-data-uniqueness-investigation.md`. (`docs/context/data-analysis.md` and `docs/context/three-table-join-investigation.md` are archived — see banners.)
 
 ---
 
 ## System Components & Contracts
 
-The system is decomposed into seven independently-buildable components. See `app/DESIGN_DOC.md` for the full design and `docs/team-plan.md` for the build timeline.
+Solo build. Data flows bronze → silver (one foundation + reference dims) → gold (one table per track) → Lakebase (app) + Vector Search (referral). Canonical specs live in `docs/context/silver-design.md` (silver) and `docs/track{1,2}-plan.md` (gold per track).
 
-| # | Component | Owner | Inputs | Outputs / Contract | Available |
-|---|---|---|---|---|---|
-| C1 | Source data (read-only) | — | UC catalog | `databricks_virtue_foundation_dataset_dais_2026.virtue_foundation_dataset.{facilities, india_post_pincode_directory, nfhs_5_district_health_indicators}` | now |
-| C2 | Silver `facilities_enriched` | Data Engineer (DLT) or DS2 | C1 | `workspace.facilitylens.facilities_enriched` (cols: original 49 + `district`, `statename`, `geo_ambiguity`, `geo_confidence ∈ {matched,ambiguous,unmatched}`) | +1.5h |
-| C3 | Gold `trust_scores` | DS1 | C1, C2 | `workspace.facilitylens.trust_scores` — see schema below | +2.5h |
-| C4 | Gold `district_desert_scores` | DS2 | C1, C2, C3 | `workspace.facilitylens.district_desert_scores` — see schema below | +2.5h |
-| C5 | Gold `data_quality_report` | DS1/DS2 | C1 | `workspace.facilitylens.data_quality_report` — column-level audit (~7–10 rows) | +2.5h |
-| C6 | AI services | DS1 (VS+MAS), DS2 (Genie), DE (AIBI) | C2, C3, C4 | VS index + MAS REST endpoint + Genie Space + AIBI dashboard. Env vars below. | VS +2h, MAS +2.5h |
-| C7 | Dash app | App Developer | C2–C6 (via Lakebase + REST) | 7-route Dash app. Writes only to `user_reviews`. | scaffold +1h, full +5h |
-| C8 | DAB / deployment | Data Engineer | All | `databricks.yml` + Lakebase sync mappings | +30m |
+| # | Component | Inputs | Outputs / Contract | Spec |
+|---|---|---|---|---|
+| C1 | Bronze (read-only) | UC catalog | `workspace.facilitylens_bronze.{facilities, india_post_pincode_directory, nfhs_5_district_health_indicators}` + Volume `/Volumes/workspace/facilitylens_bronze/reference/census2011.csv` | — |
+| C2 | Silver foundation | C1 | `facilitylens_silver.{pincode_district_lookup, district_name_mapping, nfhs_district, district_population, specialty_taxonomy, facilities_enriched}` | `silver-design.md` |
+| C3 | Gold T1 trust | C2 | `facilitylens_gold.trust_scores` — see schema below | `track1-plan.md §5.1` |
+| C4 | Gold T2 desert | C2, C3 | `facilitylens_gold.district_desert_scores` — see schema below. **Depends on C3** (filters `overall_score >= 40`) | `track2-plan.md` |
+| C5 | Gold T4 quality | C1 | `facilitylens_gold.data_quality_report` — column-level audit (~9 rows) | `gold-design.md §4` |
+| C6 | Gold T3 VS source | C2 | `facilitylens_gold.facility_index_source` (input to Vector Search) | (track3 plan TBD) |
+| C7 | AI services | C3–C6 | VS index + MAS REST endpoint + Genie Space + AIBI dashboard. Env vars below. | `agent/DESIGN.md` |
+| C8 | Dash app | Lakebase + REST | 7-route Dash app. Writes only to `user_reviews`. | `app/DESIGN_DOC.md` |
+| C9 | DAB / Lakebase sync | All | `databricks.yml` + sync mappings (gold → Lakebase) | — |
 
-### C3 — `trust_scores` schema
+### Gold tables — see `gold-design.md`
 
-```sql
-CREATE TABLE workspace.facilitylens.trust_scores (
-  facility_id              STRING NOT NULL,
-  overall_score            DOUBLE,        -- 0–100
-  source_count_score       DOUBLE,        -- 0–1
-  domain_diversity_score   DOUBLE,        -- 0–1, distinct domains in source_urls / 15, capped
-  completeness_score       DOUBLE,
-  digital_activity_score   DOUBLE,
-  claim_specificity_score  DOUBLE,        -- ai_classify mapped to 0.2/0.5/0.8/1.0
-  text_quality_score       DOUBLE,        -- non-empty arrays + non-boilerplate
-  cluster_score            DOUBLE,        -- weight 0.05 or drop (99% singletons)
-  consistency_flag         BOOLEAN,
-  n_sources                INT,
-  n_distinct_domains       INT,
-  n_fields_populated       INT,
-  evidence_summary         STRING,
-  last_computed            TIMESTAMP
-);
+All four gold-table schemas (`trust_scores`, `district_desert_scores`, `data_quality_report`, `facility_index_source`), the trust formula, the desert tier rules, and the Vector Search source projection live in `docs/context/gold-design.md`. Track-specific *justification* lives in `track1-plan.md` (trust weights) and `track2-plan.md` (desert tier framing).
+
+**Quick reference — trust formula** (canonical in `gold-design.md §2.2`):
 ```
-
-### Trust score formula (single source of truth)
-
+overall_score = 100 * GREATEST(0, MIN(1.0,
+    0.40 * domain_diversity_score
+  + 0.25 * completeness_score
+  + 0.20 * text_specificity_score
+  + 0.10 * digital_activity_score
+  + 0.05 * authoritative_source_bonus
+)) - (20 IF consistency_flag ELSE 0)
 ```
-overall_score = 100 * GREATEST(0,
-    0.25 * domain_diversity_score
-  + 0.20 * completeness_score
-  + 0.20 * claim_specificity_score
-  + 0.15 * digital_activity_score
-  + 0.10 * source_count_score
-  + 0.05 * text_quality_score
-  + 0.05 * cluster_score
-  - (0.15 IF consistency_flag ELSE 0)
-)
-```
+Bands: Green ≥70, Amber 40–69, Red <40.
 
-`evidence_summary`: `'Sources: {n_sources} | Domains: {n_distinct_domains} | Fields: {n_fields_populated}/5' + (' | ⚠ Capacity/doctor mismatch' if consistency_flag else '')`
-
-### C4 — `district_desert_scores` schema
-
-```sql
-CREATE TABLE workspace.facilitylens.district_desert_scores (
-  district_name         STRING,
-  state_ut              STRING,
-  facility_count        INT,
-  avg_trust_score       DOUBLE,
-  health_burden_index   DOUBLE,    -- 0–1, NFHS-5 DOUBLE cols only
-  facility_supply_index DOUBLE,    -- min(count/20, 1.0)
-  desert_score          DOUBLE,    -- burden − supply, range −1..+1
-  desert_tier           STRING     -- 'Confirmed Desert' | 'Likely Desert' | 'Data Gap' | 'Adequate'
-);
-```
-
-Tier rules (from ADR-003): Confirmed Desert = facilities exist but avg trust < 40 + high burden; Likely Desert = 0–2 facilities + high burden; Data Gap = 0 facilities, any burden; Adequate = otherwise.
-
-### C5 — `data_quality_report` schema
-
-```sql
-CREATE TABLE workspace.facilitylens.data_quality_report (
-  column_name        STRING,
-  total_rows         INT,
-  sql_null_count     INT,
-  string_null_count  INT,
-  true_missing_count INT,
-  true_missing_pct   DOUBLE,
-  consistency_issues INT,
-  recommendation     STRING
-);
-```
-
-### C6 — AI service contracts
+### C7 — AI service contracts
 
 | Service | Output | Env vars |
 |---|---|---|
-| Vector Search | Index `workspace.facilitylens.facilitylens_facility_index` (delta_sync on `facility_index_source`, embedding `databricks-gte-large-en` over `CONCAT_WS(' ', capability, procedure, equipment, description)`, PK `unique_id`) | `VS_ENDPOINT_URL`, `VS_INDEX_NAME`, `DATABRICKS_TOKEN` |
-| MAS Supervisor | REST endpoint `mas-ec9865c6-endpoint`. Request: `{"input":[{"role":"user","content":"<NL>"}]}`. Sub-agents: `trust_agent`, `referral_agent`, `desert_agent`, `data_readiness_agent` — routed by the supervisor. | `MAS_ENDPOINT_URL`, `DATABRICKS_TOKEN` |
+| Vector Search | Index `workspace.facilitylens_gold.facilitylens_facility_index` (delta_sync on `facilitylens_gold.facility_index_source`, embedding `databricks-gte-large-en` over `CONCAT_WS(' ', capability, procedure, equipment, description)`, PK `facility_pk`) | `VS_ENDPOINT_URL`, `VS_INDEX_NAME`, `VS_TOKEN` |
+| MAS Supervisor | REST endpoint with sub-agents: `trust_agent({facility_id}) → score+evidence`, `referral_agent({query, state?}) → top-3 ranked by 0.6*trust + 0.4*similarity, Red excluded unless no alts`, `desert_agent({district, state}) → score+narrative` | `MAS_ENDPOINT_URL`, `MAS_TOKEN` |
 | Genie Space | iframe URL | `GENIE_SPACE_ID`, `DATABRICKS_HOST` |
 | AI/BI Dashboard | iframe/URL | `AIBI_DASHBOARD_URL` |
 
 App fallback: if `MAS_ENDPOINT_URL` is unset or returns error, `agents.referral_query` calls VS directly.
 
-### C7 — App schema (writes)
+### C8 — App schema (writes)
 
 ```sql
--- UC Delta table in workspace.facilitylens — accessed via SQL Warehouse, NOT Lakebase
-CREATE TABLE IF NOT EXISTS workspace.facilitylens.user_reviews (
-  review_id   STRING NOT NULL,
-  facility_id STRING NOT NULL,
-  user_id     STRING NOT NULL,
-  action      STRING NOT NULL,  -- 'note'|'shortlist'|'flag'|'override'
-  value       STRING,
-  created_at  TIMESTAMP DEFAULT current_timestamp()
-) USING DELTA;
+CREATE TABLE user_reviews (   -- in Lakebase, schema 'public' (after sync if needed) or app-owned
+  review_id   TEXT PRIMARY KEY,
+  facility_id TEXT NOT NULL,
+  user_id     TEXT NOT NULL,
+  action      TEXT NOT NULL,  -- 'note'|'shortlist'|'flag'|'override'|'verify'|'needs_fix'|'duplicate'
+  value       TEXT,
+  created_at  TIMESTAMP DEFAULT now()
+);
 ```
 
 ### App module contract
 
 | Module | Function | Contract |
 |---|---|---|
-| `app/db.py` | `query(sql, params)` | Returns `list[dict]`. Uses SQL Statements API against SQL Warehouse. 120s TTL cache. |
+| `app/db.py` | `get_conn()` | Returns psycopg2 connection; sets `search_path = public` (Lakebase target schema) after connect |
 | `app/db.py` | `query_df(sql, params)` | Returns DataFrame |
-| `app/db.py` | `execute(sql, params)` | Commits write via SQL Warehouse, clears query cache |
-| `app/db.py` | `write_review(facility_id, user_id, action, value)` | INSERT into `workspace.facilitylens.user_reviews` with duplicate check |
-| `app/db.py` | `current_user(request)` | Reads `X-Forwarded-Email` header; falls back to `DEV_USER_ID` env var |
-| `app/agents.py` | `referral_query(query_text, state=None)` | Returns `{"results": [...], "source": "mas"\|"vector_search_fallback"\|"sql_keyword_fallback"}`. Each result: `{unique_id, name, address_city, address_state, overall_score, n_sources, geo_confidence, capability, match_reason}` |
-| `app/agents.py` | `trust_query(facility_id)` | Returns `{"narrative":str, "row":dict\|None}` or `{"error":..., "fallback":True}` |
-| `app/agents.py` | `desert_query(district, state)` | Returns `{"narrative":str, "row":dict\|None}` or `{"error":..., "fallback":True}` |
+| `app/db.py` | `query(sql, params)` | Returns `list[dict]` |
+| `app/db.py` | `execute(sql, params)` | Commits write, no return |
+| `app/agents.py` | `referral_query(query_text, state=None)` | Returns `{"results": [...], "source": "mas" \| "vector_search_fallback"}`. Each result: `{unique_id, name, address_city, address_stateOrRegion, overall_score, n_sources, geo_confidence, capability, match_reason}` |
+| `app/agents.py` | `trust_query(facility_id)` | Returns MAS JSON or `{"error":..., "fallback":True}` |
+| `app/agents.py` | `desert_query(district, state)` | Returns MAS JSON or `{"error":..., "fallback":True}` |
 | `components/uncertainty_badge.py` | `make_badge(score, n_sources, geo_confidence, n_fields_populated)` | Returns `html.Span` with badge + tooltip |
 | `components/facility_card.py` | `render(facility, trust=None)` | Returns `dbc.Card` with cited-evidence accordion |
-| `components/genie_widget.py` | `render()` | Returns `html.Iframe` for Genie Space embed, or placeholder if `GENIE_SPACE_ID` unset |
+| `components/genie_widget.py` | `render()` | Returns `html.Iframe` for Genie Space embed |
 
 ### Routes
 
@@ -220,32 +167,16 @@ Tooltip: `"Score: {score}/100 | {n_fields_populated}/5 fields | {n_sources} sour
 
 ### App env contract
 
-Env vars set in `app/app.yaml` (current state):
+App reads (set via Databricks App env, populated from Lakebase resource binding + secrets):
 
-| Var | Set? | Purpose |
-|---|---|---|
-| `WAREHOUSE_ID` | ✓ | SQL Warehouse for all data reads/writes |
-| `DATABRICKS_HOST` | ✓ | Workspace URL |
-| `MAS_ENDPOINT_URL` | ✓ | MAS supervisor invocations URL |
-| `VS_ENDPOINT_URL` | ✓ | Vector Search endpoint URL |
-| `VS_INDEX_NAME` | ✓ | VS index full name |
-| `PGSCHEMA` | ✓ | UC schema (`facilitylens`) |
-| `DATABRICKS_TOKEN` | via binding | Workspace PAT/OAuth — covers both MAS and VS |
-| `GENIE_SPACE_ID` | **missing** | Genie tab shows placeholder until set |
-| `AIBI_DASHBOARD_URL` | not set | AIBI embed not configured |
+```
+PGHOST, PGDATABASE, PGUSER, PGPASSWORD, PGPORT
+MAS_ENDPOINT_URL, MAS_TOKEN
+VS_ENDPOINT_URL, VS_INDEX_NAME, VS_TOKEN
+GENIE_SPACE_ID, DATABRICKS_HOST, AIBI_DASHBOARD_URL
+```
 
-`PG*` (PGHOST, PGDATABASE, PGUSER, PGPASSWORD, PGPORT) are NOT used — the app connects via SQL Warehouse, not Lakebase psycopg2.
-
----
-
-## Team Roles
-
-| Person | Owns components |
-|---|---|
-| Data Engineer | C2 (DLT or view), C8 (DAB + Lakebase sync), AIBI dashboard |
-| DS1 | C3 (`trust_scores`), C5 (`data_quality_report`), C6 (Vector Search + MAS + KA) |
-| DS2 | C2 enrichment (geo + NFHS join), C4 (`district_desert_scores`), C6 (Genie Space + Metric Views) |
-| App Developer | C7 (full Dash app, all routes, callbacks, user persistence) |
+`app/app.yaml` must enumerate all of the above; the current `DB_CONNECTION_STRING` placeholder needs replacing with explicit `PG*` bindings.
 
 ---
 
@@ -273,61 +204,30 @@ Env vars set in `app/app.yaml` (current state):
 - **Null handling**: always guard `col != 'null' AND TRIM(col) != '' AND col IS NOT NULL` in UC SQL.
 - **Parameterized queries only** — never string-interpolate values into SQL.
 - **Never infer null as zero** — `capacity = 'null'` ≠ `capacity = 0`.
-- **Schema qualification**: SQL Warehouse queries must fully-qualify with `workspace.facilitylens.<table>`. `db.py`'s `_qualify_tables()` adds this prefix automatically for unqualified table names.
+- **Schema qualification**: in UC, fully-qualify with `workspace.facilitylens_{bronze|silver|gold}.<table>`. In Lakebase, rely on `search_path = public` or use `public.<table>`.
 - **CLI**: always `--profile hackathon`.
-- **Resource creation**: confirm catalog/schema/Lakebase names with the team before provisioning.
+- **API-first**: provision/manage Databricks resources via SDK or MCP, never the UI (see memory `feedback_api_first`).
+- **Local SQL**: route through `databricks api post /api/2.0/sql/statements`; gRPC + sql-connector are blocked by corp TLS (see memory `feedback_sql_via_rest_api`).
 
-### Geographic join pattern
+### Canonical join patterns
 
-```sql
-WITH pincode_dedup AS (
-  SELECT CAST(pincode AS STRING) AS pincode,
-         FIRST(TRIM(district))   AS district,
-         FIRST(TRIM(statename))  AS statename,
-         COUNT(DISTINCT TRIM(district)) AS ambiguity_count
-  FROM india_post_pincode_directory
-  GROUP BY pincode
-)
-SELECT f.*, p.district, p.statename,
-       p.ambiguity_count AS geo_ambiguity,
-       CASE
-         WHEN p.pincode IS NULL     THEN 'unmatched'
-         WHEN p.ambiguity_count > 1 THEN 'ambiguous'
-         ELSE 'matched'
-       END AS geo_confidence
-FROM facilities f
-LEFT JOIN pincode_dedup p ON f.address_zipOrPostcode = p.pincode;
-```
+Full SQL lives in `silver-design.md §4–§7`. For ad-hoc work, the joins in silver are:
 
-### NFHS-5 join pattern
-
-```sql
-UPPER(TRIM(f.district)) = UPPER(TRIM(n.district_name))
--- only aggregate DOUBLE columns; STRING cols contain '*' / '(n)'
-```
-
-### Cluster size (must derive — does not exist in source)
-
-```sql
-WITH cluster_sizes AS (
-  SELECT cluster_id, COUNT(*) AS cluster_size
-  FROM facilities
-  WHERE cluster_id IS NOT NULL AND cluster_id != 'null'
-  GROUP BY cluster_id
-)
-```
+- **Pincode → district**: `facilities.address_zipOrPostcode` → `facilitylens_silver.pincode_district_lookup.pincode` (one row per pincode, with `n_districts_for_pincode` for `geo_confidence`).
+- **District → NFHS**: silver materializes `nfhs_district` (joined via `district_name_mapping` for renamed/typo cases) and exposes `nfhs_district` + `nfhs_state` columns on `facilities_enriched`. Downstream just reads them.
+- **District → population**: `facilitylens_silver.district_population` keyed on the same `(nfhs_district, nfhs_state)` pair (after the same name mapping). Used by T2 only.
 
 ---
 
 ## What NOT To Do
 
 - Do NOT show a score, ranking, or recommendation without the raw source text and uncertainty badge.
-- Do NOT use NFHS-5 STRING columns for aggregation.
-- Do NOT join the pincode directory without deduplicating first.
-- Do NOT trust `numberDoctors=1` for hospitals with `capacity > 200`.
-- Do NOT reference `cluster_size` in source SQL — derive it.
+- Do NOT use NFHS-5 STRING columns for aggregation — only the DOUBLE indicators (silver-design §6 already filters).
+- Do NOT join the pincode directory without deduplicating first — silver does this once in `pincode_district_lookup`.
+- Do NOT trust `numberDoctors=1` for hospitals with `capacity > 200` — silver flags it via `consistency_flag`.
+- Do NOT reference `cluster_id` or `cluster_size` downstream — silver drops the column (99% singletons, dead signal).
 - Do NOT use string interpolation in SQL.
-- Do NOT create Databricks resources without team confirmation.
+- Do NOT create Databricks resources via the UI — API-first, via SDK or MCP.
 
 ---
 
@@ -353,15 +253,21 @@ Verify with: `databricks aitools version`
 
 | File | Purpose |
 |---|---|
-| `app/DESIGN_DOC.md` | Full design (architecture, schema, decisions, demo flow) |
-| `docs/team-plan.md` | Hour-by-hour build plan with SQL examples |
+| `docs/context/silver-design.md` | **Canonical** silver pipeline: drop-list, derivations, district mapping, join SQL |
+| `docs/context/gold-design.md` | **Canonical** gold tables: schemas, trust formula, desert tier rules, VS source projection, build SQL |
+| `docs/track1-plan.md` | **Track 1 (Trust Desk)** — UI scope + trust-formula justification |
+| `docs/track2-plan.md` | **Track 2 (Desert Planner)** — UI scope + Census/NFHS strategy + tier framing |
+| `docs/context/bronze-eda.md` | Column-level profile of bronze (canonical numbers) |
+| `docs/context/bronze-structure.md` | JSON shapes, parse rates, per-column dictionary |
+| `app/DESIGN_DOC.md` | Full design (architecture, schema, decisions, demo flow) — may lag behind track plans |
 | `agent/DESIGN.md` | Vector Search + Agent Bricks (KA + MAS) implementation |
 | `docs/adr/001-data-uniqueness-investigation.md` | EDA findings — basis for revised trust formula |
-| `docs/adr/002-track1-facility-trust-desk.md` | Trust Desk design (revised formula) |
-| `docs/adr/003-track2-medical-desert-planner.md` | Desert Planner design |
+| `docs/adr/002-track1-facility-trust-desk.md` | Trust Desk ADR (superseded by `track1-plan.md`) |
+| `docs/adr/003-track2-medical-desert-planner.md` | Desert Planner ADR (superseded by `track2-plan.md`) |
 | `docs/adr/004-track3-referral-copilot.md` | Referral Copilot design |
 | `docs/adr/005-track4-data-readiness-desk.md` | Data Readiness design |
-| `docs/context/data-analysis.md` | Full dataset exploration |
+| `docs/context/data-analysis.md` | _Archived_ — qualitative narrative still useful (free-text patterns, source provenance) |
+| `docs/context/three-table-join-investigation.md` | _Archived_ — folded into silver-design.md §5+§7 |
 | `docs/context/hackathon-challenge.md` | Original challenge brief + speaker notes |
 | `docs/workspace-setup.md` | Connect to the shared workspace |
 | `docs/devhub-recipe.md` | DevHub recipe + Claude Code prompt |
