@@ -6,11 +6,22 @@ import plotly.graph_objects as go
 from db import query_df
 
 DESERT_QUERY = """
-SELECT district_name, state_ut, facility_count,
-       avg_trust_score, health_burden_index,
-       facility_supply_index, desert_score, desert_tier
+SELECT nfhs_district, nfhs_state,
+       population_2011, facility_count, hospital_count,
+       hospital_count_trusted, avg_trust_score,
+       health_burden_index, hospital_supply_index, desert_score,
+       desert_tier, specialty_tags_present, specialty_tags_missing,
+       data_gap_reason
 FROM district_desert_scores
-ORDER BY desert_score DESC
+ORDER BY
+  CASE desert_tier
+    WHEN 'Confirmed Desert' THEN 1
+    WHEN 'Likely Desert'    THEN 2
+    WHEN 'Data Gap'         THEN 3
+    WHEN 'Adequate'         THEN 4
+    ELSE 5
+  END,
+  desert_score DESC
 """
 
 TIER_COLORS = {
@@ -59,22 +70,25 @@ def layout():
                                 dbc.CardBody(
                                     [
                                         html.P(
-                                            "Desert Score = Health Burden Index - Facility Supply Index",
+                                            "Desert Score = Health Burden Index − Hospital Supply Index",
                                             className="fw-bold",
                                         ),
                                         html.Small(
-                                            "Health Burden: average of anaemia %, diabetes %, hypertension % "
-                                            "(from NFHS-5 district data, normalized 0-1)",
+                                            "Health Burden: mean of anaemia, diabetes, hypertension, "
+                                            "unmet family-planning need, inverse institutional birth rate, "
+                                            "inverse cervical screening (NFHS-5 DOUBLE indicators).",
                                             className="d-block text-muted",
                                         ),
                                         html.Small(
-                                            "Facility Supply: min(facility_count / 20, 1.0) — "
-                                            "capped at 20 facilities per district",
+                                            "Hospital Supply: min(trusted hospitals per 100k / 5, 1.0) — "
+                                            "only facilityTypeId='hospital' with overall_score ≥ 40.",
                                             className="d-block text-muted",
                                         ),
                                         html.Hr(),
                                         html.Small(
-                                            "High positive score = high burden + few facilities = medical desert",
+                                            "Tier order: Confirmed Desert → Likely Desert → "
+                                            "Data Gap → Adequate. Data Gap is the honest 'we don't know' "
+                                            "label for districts with no facilities or no NFHS sample.",
                                             className="text-danger fw-bold",
                                         ),
                                     ]
@@ -132,8 +146,10 @@ def _load_desert(pathname):
     if df.empty:
         return go.Figure(layout={"title": "No desert scores yet"}), html.Em("No data")
 
-    top20 = df.head(20).copy()
-    top20["label"] = top20["district_name"] + ", " + top20["state_ut"]
+    top20 = df[df["desert_tier"].isin(["Confirmed Desert", "Likely Desert"])].head(20).copy()
+    if top20.empty:
+        top20 = df.head(20).copy()
+    top20["label"] = top20["nfhs_district"].fillna("") + ", " + top20["nfhs_state"].fillna("")
     fig = px.bar(
         top20,
         x="desert_score",
@@ -141,8 +157,9 @@ def _load_desert(pathname):
         orientation="h",
         color="desert_tier",
         color_discrete_map=TIER_COLORS,
-        hover_data={"facility_count": True, "avg_trust_score": ":.0f",
-                    "health_burden_index": ":.2f", "facility_supply_index": ":.2f",
+        hover_data={"facility_count": True, "hospital_count_trusted": True,
+                    "avg_trust_score": ":.0f",
+                    "health_burden_index": ":.2f", "hospital_supply_index": ":.2f",
                     "label": False},
     )
     fig.update_layout(
@@ -155,13 +172,18 @@ def _load_desert(pathname):
         font=dict(family="Inter, sans-serif", color="#4A5568"),
     )
 
+    display_cols = [
+        "desert_tier", "nfhs_district", "nfhs_state",
+        "facility_count", "hospital_count_trusted", "avg_trust_score",
+        "health_burden_index", "hospital_supply_index", "desert_score",
+        "data_gap_reason",
+    ]
+    table_df = df[display_cols].copy()
+    for col in ("desert_score", "health_burden_index", "hospital_supply_index"):
+        table_df[col] = table_df[col].astype(float).round(3)
+    table_df["avg_trust_score"] = table_df["avg_trust_score"].astype(float).round(0)
     table = dbc.Table.from_dataframe(
-        df.assign(
-            desert_score=df["desert_score"].round(3),
-            health_burden_index=df["health_burden_index"].round(3),
-            facility_supply_index=df["facility_supply_index"].round(3),
-            avg_trust_score=df["avg_trust_score"].round(0),
-        ),
+        table_df,
         striped=True,
         bordered=False,
         hover=True,
