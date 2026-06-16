@@ -83,21 +83,35 @@ def layout(facility_pk):
     )
 
 
+_BAND_COLOR = {"Green": "success", "Amber": "warning", "Red": "danger"}
+
+
 def _score_breakdown_bars(trust):
     if not trust:
         return html.Em("No trust score computed.", className="text-muted")
 
+    # 5-component formula from gold-design.md §2.2:
+    #   0.40 domain_diversity + 0.25 completeness + 0.20 text_specificity
+    # + 0.10 digital_activity  + 0.05 authoritative_source_bonus
+    # − 20 if consistency_flag
     components = [
-        ("Domain Diversity (25%)", trust.get("domain_diversity_score", 0)),
-        ("Completeness (20%)", trust.get("completeness_score", 0)),
-        ("Claim Specificity (20%)", trust.get("claim_specificity_score", 0)),
-        ("Digital Activity (15%)", trust.get("digital_activity_score", 0)),
-        ("Source Count (10%)", trust.get("source_count_score", 0)),
-        ("Text Quality (5%)", trust.get("text_quality_score", 0)),
-        ("Cluster Corroboration (5%)", trust.get("cluster_score", 0)),
+        ("Domain Diversity (40%)", trust.get("domain_diversity_score", 0)),
+        ("Completeness (25%)", trust.get("completeness_score", 0)),
+        ("Text Specificity (20%)", trust.get("text_specificity_score", 0)),
+        ("Digital Activity (10%)", trust.get("digital_activity_score", 0)),
+        ("Authoritative Source (5%)", trust.get("authoritative_source_bonus", 0)),
     ]
 
-    bars = []
+    band = trust.get("band")
+    score = trust.get("overall_score")
+    header_bits = []
+    if score is not None:
+        header_bits.append(html.Strong(f"Overall score: {int(round(float(score)))}/100"))
+    if band:
+        header_bits.append(" ")
+        header_bits.append(dbc.Badge(band, color=_BAND_COLOR.get(band, "secondary"), className="ms-1"))
+
+    bars = [html.Div(header_bits, className="mb-2")] if header_bits else []
     for label, val in components:
         try:
             pct = int(float(val or 0) * 100)
@@ -121,7 +135,7 @@ def _score_breakdown_bars(trust):
         bars.append(
             dbc.Alert(
                 [html.I(className="fas fa-exclamation-triangle me-2"),
-                 "Consistency issue: high capacity with very few doctors reported"],
+                 "Consistency penalty (−20): high capacity with 1–3 doctors reported"],
                 color="warning",
                 className="mt-2 py-2",
             )
