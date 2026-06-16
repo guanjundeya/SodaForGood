@@ -1,0 +1,108 @@
+bundle:
+  name: facilitylens
+
+variables:
+  catalog:
+    description: UC catalog where Gold tables live
+    default: workspace
+  schema:
+    description: UC schema for FacilityLens curated tables
+    default: facilitylens
+  source_catalog:
+    description: Hackathon source dataset catalog
+    default: databricks_virtue_foundation_dataset_dais_2026
+  source_schema:
+    description: Hackathon source dataset schema
+    default: virtue_foundation_dataset
+  warehouse_id:
+    description: Serverless SQL warehouse for trust scoring + DQ jobs
+    default: bbb24d4d4d3c9e07
+  lakebase_instance_name:
+    description: Lakebase Postgres instance (provisioned out-of-band; referenced by app)
+    default: hackathon-lakebase
+
+resources:
+  jobs:
+    facilitylens_pipeline:
+      name: "[FacilityLens] Medallion Pipeline"
+      description: |
+        Full medallion pipeline: Silver (clean each source table) → Gold (join + aggregate).
+        Silver tasks run in parallel, gold tasks run sequentially after silver completes.
+      tasks:
+        # ── Silver layer (parallel, no cross-deps) ──
+        - task_key: silver_facilities
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipeline/silver/01_silver_facilities.sql
+        - task_key: silver_pincode_directory
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipeline/silver/02_silver_pincode_directory.sql
+        - task_key: silver_nfhs_health
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipeline/silver/03_silver_nfhs_health.sql
+        - task_key: district_name_mapping
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipeline/silver/04_district_name_mapping.sql
+
+        # ── Gold layer (sequential after silver) ──
+        - task_key: facilities_enriched
+          depends_on:
+            - task_key: silver_facilities
+            - task_key: silver_pincode_directory
+            - task_key: silver_nfhs_health
+            - task_key: district_name_mapping
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipeline/gold/01_facilities_enriched.sql
+        - task_key: trust_scores
+          depends_on:
+            - task_key: facilities_enriched
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipeline/gold/02_trust_scores.sql
+        - task_key: district_desert_scores
+          depends_on:
+            - task_key: trust_scores
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipeline/gold/03_district_desert_scores.sql
+        - task_key: data_quality_report
+          depends_on:
+            - task_key: silver_facilities
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipeline/gold/04_data_quality_report.sql
+
+  apps:
+    facilitylens:
+      name: facilitylens
+      description: "FacilityLens — Trust-Scored Healthcare Facility Intelligence"
+      source_code_path: ./app
+      resources:
+        - name: lakebase
+          database:
+            instance_name: hackathon-lakebase
+            database_name: facilitylens
+            permission: CAN_CONNECT_AND_CREATE
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-728fcaa0-4c43.cloud.databricks.com
+  prod:
+    mode: production
+    workspace:
+      host: https://dbc-728fcaa0-4c43.cloud.databricks.com

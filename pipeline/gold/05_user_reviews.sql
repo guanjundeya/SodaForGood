@@ -1,0 +1,25 @@
+-- App-owned table: user_reviews
+-- Owner: App Developer (this table is WRITTEN by the app, not by the pipeline)
+-- This file documents the canonical schema. Create it in Lakebase Postgres directly,
+-- since the app writes to it and we don't sync from UC for this table.
+--
+-- Run in Lakebase (Postgres dialect):
+--
+--   CREATE SCHEMA IF NOT EXISTS facilitylens;
+--
+--   CREATE TABLE IF NOT EXISTS facilitylens.user_reviews (
+--     review_id   TEXT PRIMARY KEY,
+--     facility_id TEXT NOT NULL,
+--     user_id     TEXT NOT NULL,
+--     action      TEXT NOT NULL CHECK (action IN
+--       ('note','shortlist','flag','override','verify','needs_fix','duplicate')),
+--     value       TEXT,
+--     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+--   );
+--
+--   CREATE INDEX IF NOT EXISTS user_reviews_user_idx
+--     ON facilitylens.user_reviews (user_id, created_at DESC);
+--   CREATE INDEX IF NOT EXISTS user_reviews_facility_idx
+--     ON facilitylens.user_reviews (facility_id);
+
+SELECT 'See comment block — this DDL runs in Lakebase Postgres, not UC SQL warehouse' AS note;

@@ -1,0 +1,306 @@
+/* FacilityLens — Calm Intelligence Theme */
+
+:root {
+  --ci-primary: #2B6CB0;
+  --ci-primary-hover: #2C5282;
+  --ci-primary-light: #EBF4FF;
+  --ci-bg: #FAFBFC;
+  --ci-surface: #FFFFFF;
+  --ci-border: #E2E8F0;
+  --ci-text: #1A202C;
+  --ci-text-secondary: #4A5568;
+  --ci-text-muted: #718096;
+  --ci-green: #38A169;
+  --ci-green-bg: #F0FFF4;
+  --ci-green-text: #276749;
+  --ci-amber: #D69E2E;
+  --ci-amber-bg: #FFFFF0;
+  --ci-amber-text: #744210;
+  --ci-red: #E53E3E;
+  --ci-red-bg: #FFF5F5;
+  --ci-red-text: #9B2C2C;
+  --ci-radius: 12px;
+  --ci-radius-sm: 8px;
+}
+
+/* --- Body & Typography --- */
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background-color: var(--ci-bg);
+  color: var(--ci-text-secondary);
+  font-size: 0.9375rem;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: var(--ci-text);
+  font-weight: 600;
+}
+
+h3 { font-size: 1.5rem; }
+h5 { font-size: 1.125rem; }
+.small, small { font-size: 0.8125rem; }
+
+/* --- Page Layout --- */
+
+.page-wrapper {
+  padding: 2rem 1.5rem;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+@media (min-width: 768px) {
+  .page-wrapper { padding: 2rem 2.5rem; }
+}
+
+.workflow-banner {
+  background: var(--ci-surface);
+  padding: 0.625rem 1.5rem;
+  border-bottom: 1px solid var(--ci-border);
+}
+
+/* --- Cards --- */
+
+.card {
+  border: 1px solid var(--ci-border);
+  border-radius: var(--ci-radius);
+  box-shadow: none;
+  transition: box-shadow 0.2s ease;
+}
+
+.card:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.card-header {
+  background: var(--ci-surface);
+  border-bottom: 1px solid var(--ci-border);
+  border-radius: var(--ci-radius) var(--ci-radius) 0 0 !important;
+  padding: 1rem 1.25rem;
+}
+
+.card-body {
+  padding: 1.25rem;
+}
+
+.card-footer {
+  background: var(--ci-bg);
+  border-top: 1px solid var(--ci-border);
+  padding: 0.75rem 1.25rem;
+}
+
+/* --- Soft Badges --- */
+
+.badge-soft-success {
+  background-color: var(--ci-green-bg) !important;
+  color: var(--ci-green-text) !important;
+  font-weight: 500;
+  padding: 0.35em 0.75em;
+  border-radius: 99px;
+  font-size: 0.8125rem;
+  border: 1px solid rgba(56, 161, 105, 0.2);
+}
+
+.badge-soft-warning {
+  background-color: var(--ci-amber-bg) !important;
+  color: var(--ci-amber-text) !important;
+  font-weight: 500;
+  padding: 0.35em 0.75em;
+  border-radius: 99px;
+  font-size: 0.8125rem;
+  border: 1px solid rgba(214, 158, 46, 0.2);
+}
+
+.badge-soft-danger {
+  background-color: var(--ci-red-bg) !important;
+  color: var(--ci-red-text) !important;
+  font-weight: 500;
+  padding: 0.35em 0.75em;
+  border-radius: 99px;
+  font-size: 0.8125rem;
+  border: 1px solid rgba(229, 62, 62, 0.2);
+}
+
+.badge-soft-secondary {
+  background-color: #EDF2F7 !important;
+  color: var(--ci-text-muted) !important;
+  font-weight: 500;
+  padding: 0.35em 0.75em;
+  border-radius: 99px;
+  font-size: 0.8125rem;
+  border: 1px solid var(--ci-border);
+}
+
+/* --- Inputs & Buttons --- */
+
+.form-control, .form-select {
+  border: 1px solid var(--ci-border);
+  border-radius: var(--ci-radius-sm);
+  height: 42px;
+  font-size: 0.9375rem;
+}
+
+.form-control:focus, .form-select:focus {
+  border-color: var(--ci-primary);
+  box-shadow: 0 0 0 3px var(--ci-primary-light);
+}
+
+.btn {
+  border-radius: var(--ci-radius-sm);
+  font-weight: 500;
+  font-size: 0.875rem;
+}
+
+.btn-primary {
+  background-color: var(--ci-primary);
+  border-color: var(--ci-primary);
+}
+
+.btn-primary:hover {
+  background-color: var(--ci-primary-hover);
+  border-color: var(--ci-primary-hover);
+}
+
+/* --- Navbar --- */
+
+.navbar {
+  background-color: var(--ci-text) !important;
+  padding: 0.75rem 0;
+  min-height: 56px;
+}
+
+.navbar .nav-link {
+  font-weight: 500;
+  font-size: 0.875rem;
+  letter-spacing: 0.01em;
+  padding: 0.5rem 1rem !important;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+
+.navbar .nav-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.navbar-brand {
+  font-size: 1.05rem;
+}
+
+/* --- ListGroup / Facility Rows --- */
+
+.list-group-item {
+  border-left: none;
+  border-right: none;
+  border-radius: 0 !important;
+  border-color: var(--ci-border);
+  padding: 1rem 1.25rem;
+  transition: background 0.15s;
+}
+
+.list-group-item:hover,
+.list-group-item.list-group-item-action:hover {
+  background-color: var(--ci-bg);
+}
+
+.list-group-item:first-child {
+  border-top: none;
+}
+
+.list-group {
+  border-radius: var(--ci-radius);
+  border: 1px solid var(--ci-border);
+  overflow: hidden;
+}
+
+/* --- Progress Bars --- */
+
+.progress {
+  border-radius: 99px;
+  height: 8px;
+  background-color: #EDF2F7;
+}
+
+/* --- Alerts --- */
+
+.alert {
+  border-radius: var(--ci-radius-sm);
+  border: none;
+  font-size: 0.875rem;
+}
+
+.alert-info {
+  background-color: var(--ci-primary-light);
+  color: var(--ci-primary-hover);
+}
+
+.alert-warning {
+  background-color: #FFFBEB;
+  color: #92400E;
+}
+
+.alert-light {
+  background-color: var(--ci-surface);
+  border: 1px solid var(--ci-border);
+  color: var(--ci-text-secondary);
+}
+
+/* --- Tabs --- */
+
+.nav-tabs {
+  border-bottom: 1px solid var(--ci-border);
+}
+
+.nav-tabs .nav-link {
+  font-weight: 500;
+  color: var(--ci-text-muted);
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0;
+}
+
+.nav-tabs .nav-link:hover {
+  color: var(--ci-text-secondary);
+  border-bottom-color: var(--ci-border);
+}
+
+.nav-tabs .nav-link.active {
+  color: var(--ci-primary);
+  border-bottom-color: var(--ci-primary);
+  background: transparent;
+}
+
+/* --- Accordion --- */
+
+.accordion-button {
+  font-weight: 500;
+  font-size: 0.875rem;
+  border-radius: var(--ci-radius-sm) !important;
+}
+
+.accordion-item {
+  border-color: var(--ci-border);
+  border-radius: var(--ci-radius-sm) !important;
+  margin-bottom: 0.5rem;
+}
+
+/* --- Dropdown --- */
+
+.Select-control {
+  border-radius: var(--ci-radius-sm) !important;
+}
+
+/* --- Toast --- */
+
+.toast {
+  border-radius: var(--ci-radius-sm);
+  border: 1px solid var(--ci-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+/* --- Plotly --- */
+
+.js-plotly-plot .plotly .main-svg {
+  border-radius: var(--ci-radius);
+}
