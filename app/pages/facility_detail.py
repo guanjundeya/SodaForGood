@@ -5,17 +5,18 @@ from components.facility_card import render as render_card
 from db import query, write_review, current_user
 
 FACILITY_QUERY = """
-SELECT f.*, t.overall_score, t.n_sources, t.n_fields_populated,
-       t.evidence_summary, t.source_count_score, t.domain_diversity_score,
-       t.completeness_score, t.digital_activity_score, t.claim_specificity_score,
-       t.text_quality_score, t.cluster_score, t.consistency_flag
+SELECT f.*, t.overall_score, t.band, t.n_sources, t.n_distinct_domains,
+       t.n_fields_populated_key, t.evidence_summary,
+       t.domain_diversity_score, t.completeness_score, t.text_specificity_score,
+       t.digital_activity_score, t.authoritative_source_bonus,
+       t.consistency_flag
 FROM facilities_enriched f
-LEFT JOIN trust_scores t ON f.unique_id = t.facility_id
-WHERE f.unique_id = %s
+LEFT JOIN trust_scores t ON f.facility_pk = t.facility_pk
+WHERE f.facility_pk = %s
 """
 
 
-def layout(facility_id):
+def layout(facility_pk):
     return dbc.Container(
         [
             dbc.Button(
@@ -30,7 +31,7 @@ def layout(facility_id):
                 "Decide whether to shortlist, flag for review, or add a planning note.",
                 className="text-muted mb-3",
             ),
-            dcc.Store(id="facility-id-store", data=facility_id),
+            dcc.Store(id="facility-id-store", data=facility_pk),
             dcc.Loading(html.Div(id="facility-detail-content"), type="circle", color="#2B6CB0"),
             html.Hr(className="my-3"),
             html.H5("Data Confidence Breakdown", className="mb-2"),
@@ -131,10 +132,10 @@ def _score_breakdown_bars(trust):
 
 def _split_facility_trust(row):
     trust_keys = {
-        "overall_score", "n_sources", "n_fields_populated", "evidence_summary",
-        "source_count_score", "domain_diversity_score", "completeness_score",
-        "digital_activity_score", "claim_specificity_score",
-        "text_quality_score", "cluster_score", "consistency_flag",
+        "overall_score", "band", "n_sources", "n_distinct_domains",
+        "n_fields_populated_key", "evidence_summary",
+        "domain_diversity_score", "completeness_score", "text_specificity_score",
+        "digital_activity_score", "authoritative_source_bonus", "consistency_flag",
     }
     facility = {k: v for k, v in row.items() if k not in trust_keys}
     trust = {k: row.get(k) for k in trust_keys}
@@ -148,16 +149,16 @@ def _split_facility_trust(row):
     Output("score-breakdown", "children"),
     Input("facility-id-store", "data"),
 )
-def _load_facility(facility_id):
-    if not facility_id:
+def _load_facility(facility_pk):
+    if not facility_pk:
         return dbc.Alert("No facility selected.", color="warning"), ""
     try:
-        rows = query(FACILITY_QUERY, (facility_id,))
+        rows = query(FACILITY_QUERY, (facility_pk,))
     except Exception as exc:
         print(f"[facility_detail] Error: {exc}")
         return dbc.Alert([html.I(className="fas fa-exclamation-circle me-2"), "Unable to load facility details."], color="warning"), ""
     if not rows:
-        return dbc.Alert(f"Facility {facility_id} not found.", color="warning"), ""
+        return dbc.Alert(f"Facility {facility_pk} not found.", color="warning"), ""
     facility, trust = _split_facility_trust(rows[0])
     return render_card(facility, trust), _score_breakdown_bars(trust or {})
 
@@ -172,9 +173,9 @@ def _load_facility(facility_id):
     State("facility-id-store", "data"),
     prevent_initial_call=True,
 )
-def _record_action(_n_note, _n_short, _n_flag, note, facility_id):
+def _record_action(_n_note, _n_short, _n_flag, note, facility_pk):
     triggered = ctx.triggered_id
-    if not triggered or not facility_id:
+    if not triggered or not facility_pk:
         return no_update, no_update
 
     action = {
@@ -189,7 +190,7 @@ def _record_action(_n_note, _n_short, _n_flag, note, facility_id):
         return dbc.Alert("Add a note before saving.", color="warning"), no_update
 
     try:
-        write_review(facility_id, current_user(), action, (note or "").strip() or None)
+        write_review(facility_pk, current_user(), action, (note or "").strip() or None)
     except Exception as exc:
         return dbc.Alert(f"Save failed: {exc}", color="danger"), no_update
 

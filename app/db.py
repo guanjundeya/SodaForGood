@@ -1,7 +1,12 @@
 """Data access layer — reads/writes Unity Catalog tables via SQL Warehouse.
 
-All queries go through the Databricks SQL Statements API directly against
-workspace.facilitylens.* tables. No Lakebase dependency.
+Queries route through the Databricks SQL Statements API. Bare table names
+in callers are rewritten to their canonical schema:
+  - facilities_enriched          → workspace.facilitylens_silver
+  - trust_scores                 → workspace.facilitylens_gold
+  - district_desert_scores       → workspace.facilitylens_gold
+  - data_quality_report          → workspace.facilitylens_gold
+  - user_reviews                 → workspace.facilitylens_gold
 
 Includes an in-memory TTL cache for read queries to enable fast tab switching.
 """
@@ -17,7 +22,15 @@ from databricks.sdk import WorkspaceClient
 
 
 WAREHOUSE_ID = os.getenv("WAREHOUSE_ID", "bbb24d4d4d3c9e07")
-UC_SCHEMA = "workspace.facilitylens"
+SILVER_SCHEMA = "workspace.facilitylens_silver"
+GOLD_SCHEMA = "workspace.facilitylens_gold"
+TABLE_SCHEMA_MAP = {
+    "facilities_enriched": SILVER_SCHEMA,
+    "trust_scores": GOLD_SCHEMA,
+    "district_desert_scores": GOLD_SCHEMA,
+    "data_quality_report": GOLD_SCHEMA,
+    "user_reviews": GOLD_SCHEMA,
+}
 CACHE_TTL = int(os.getenv("CACHE_TTL", "120"))  # seconds
 
 _lock = threading.Lock()
@@ -33,13 +46,11 @@ def _get_ws_client():
 
 
 def _qualify_tables(sql):
-    """Add UC schema prefix to unqualified table names."""
-    tables = ["facilities_enriched", "trust_scores", "district_desert_scores",
-              "data_quality_report", "user_reviews"]
+    """Prefix bare table names with their canonical UC schema."""
     result = sql
-    for t in tables:
+    for t, schema in TABLE_SCHEMA_MAP.items():
         pattern = rf'(?<![.\w]){t}(?![.\w])'
-        result = re.sub(pattern, f"{UC_SCHEMA}.{t}", result)
+        result = re.sub(pattern, f"{schema}.{t}", result)
     return result
 
 
@@ -136,12 +147,12 @@ def execute(sql, params=None):
 def init_schema():
     """Verify tables are accessible on startup."""
     try:
-        _execute_sql(f"SELECT 1 FROM {UC_SCHEMA}.facilities_enriched LIMIT 1")
+        _execute_sql(f"SELECT 1 FROM {SILVER_SCHEMA}.facilities_enriched LIMIT 1")
         print("[db] Unity Catalog connection OK — facilities_enriched accessible")
     except Exception as e:
         print(f"[db.init_schema] Warning: {e}")
     try:
-        _execute_sql(f"SELECT 1 FROM {UC_SCHEMA}.user_reviews LIMIT 1")
+        _execute_sql(f"SELECT 1 FROM {GOLD_SCHEMA}.user_reviews LIMIT 1")
         print("[db] user_reviews table accessible")
     except Exception as e:
         print(f"[db.init_schema] user_reviews not ready: {e}")

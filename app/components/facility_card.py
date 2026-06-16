@@ -1,23 +1,23 @@
-import json
 import dash_bootstrap_components as dbc
 from dash import html
 from components.uncertainty_badge import make_badge
 
 
-def _parse_json_array(value):
-    if not value or value in ("null", "[]", ""):
-        return None
-    try:
-        items = json.loads(value)
-        if isinstance(items, list):
-            return [s for s in items if s and s.strip()]
-        return [str(items)]
-    except (json.JSONDecodeError, TypeError):
-        return [value]
+def _coerce_list(value):
+    """Silver returns ARRAY<STRING> as a Python list; coerce edge cases."""
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(s).strip() for s in value if s and str(s).strip()]
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    return []
 
 
-def _evidence_section(title, raw_value):
-    items = _parse_json_array(raw_value)
+def _evidence_section(title, value):
+    items = _coerce_list(value)
+    if title == "Description" and isinstance(value, str) and value.strip():
+        items = [value.strip()]
     if not items:
         return dbc.AccordionItem(
             html.Em("Not available", className="text-muted"),
@@ -34,7 +34,7 @@ def render(facility, trust=None):
     name = facility.get("name") or "Unknown Facility"
     score = trust.get("overall_score") if trust else None
     n_sources = trust.get("n_sources", 0) if trust else 0
-    n_fields = trust.get("n_fields_populated", 0) if trust else 0
+    n_fields = trust.get("n_fields_populated_key", 0) if trust else 0
     geo_conf = facility.get("geo_confidence", "unknown")
     evidence = trust.get("evidence_summary", "") if trust else ""
 
@@ -52,8 +52,8 @@ def render(facility, trust=None):
             ),
             html.Small(
                 f"{facility.get('address_city', '')} | "
-                f"{facility.get('address_state', '')} | "
-                f"PIN: {facility.get('address_pincode', '')}",
+                f"{facility.get('address_stateOrRegion', '')} | "
+                f"PIN: {facility.get('address_zipOrPostcode', '')}",
                 className="text-muted",
             ),
         ]
@@ -83,9 +83,9 @@ def render(facility, trust=None):
             html.H6("Raw Source Data (cited fields)", className="text-muted mb-2"),
             dbc.Accordion(
                 [
-                    _evidence_section("Capability", facility.get("capability")),
-                    _evidence_section("Procedures", facility.get("procedure")),
-                    _evidence_section("Equipment", facility.get("equipment")),
+                    _evidence_section("Capability", facility.get("capability_clean")),
+                    _evidence_section("Procedures", facility.get("procedure_clean")),
+                    _evidence_section("Equipment", facility.get("equipment_clean")),
                     _evidence_section("Description", facility.get("description")),
                 ],
                 start_collapsed=False,

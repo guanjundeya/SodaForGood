@@ -8,35 +8,33 @@ from db import query_df
 
 MAP_QUERY = """
 SELECT
-    f.unique_id, f.name, f.latitude, f.longitude,
-    f.address_state AS state, f.address_city AS city,
-    f.capability, f.geo_confidence,
-    t.overall_score, t.n_sources
+    f.facility_pk, f.name, f.latitude, f.longitude,
+    f.address_stateOrRegion AS state, f.address_city AS city,
+    ARRAY_JOIN(f.capability_clean, ', ') AS capability,
+    f.geo_confidence,
+    t.overall_score, t.band, t.n_sources
 FROM facilities_enriched f
-LEFT JOIN trust_scores t ON f.unique_id = t.facility_id
+LEFT JOIN trust_scores t ON f.facility_pk = t.facility_pk
 WHERE f.latitude IS NOT NULL AND f.longitude IS NOT NULL
 """
 
 STATE_LIST_QUERY = """
-SELECT DISTINCT address_state AS state
+SELECT DISTINCT address_stateOrRegion AS state
 FROM facilities_enriched
-WHERE address_state IS NOT NULL AND address_state != 'null'
+WHERE address_stateOrRegion IS NOT NULL
 ORDER BY state
 """
 
 
-def _trust_tier(score):
-    if score is None or score == "" or score == "None":
-        return "No Data"
-    try:
-        score = float(score)
-    except (TypeError, ValueError):
-        return "No Data"
-    if score >= 70:
-        return "High Confidence"
-    if score >= 40:
-        return "Medium"
-    return "Low Confidence"
+_BAND_TO_TIER = {
+    "Green": "High Confidence",
+    "Amber": "Medium",
+    "Red": "Low Confidence",
+}
+
+
+def _band_to_tier(band):
+    return _BAND_TO_TIER.get(band, "No Data")
 
 
 TIER_COLORS = {
@@ -132,7 +130,7 @@ def _render_map(state, tiers):
     sql = MAP_QUERY
     params = []
     if state:
-        sql = sql + " AND f.address_state = %s"
+        sql = sql + " AND f.address_stateOrRegion = %s"
         params.append(state)
     sql = sql + " LIMIT 5000"
     try:
@@ -153,7 +151,7 @@ def _render_map(state, tiers):
     df["longitude"] = pd.to_numeric(df["longitude"], errors="coerce")
     df = df.dropna(subset=["latitude", "longitude"])
 
-    df["tier"] = df["overall_score"].apply(_trust_tier)
+    df["tier"] = df["band"].apply(_band_to_tier)
     df = df[df["tier"].isin(tiers + ["No Data"])]
 
     fig = px.scatter_mapbox(
@@ -165,7 +163,7 @@ def _render_map(state, tiers):
         hover_name="name",
         hover_data={"city": True, "state": True, "overall_score": ":.0f", "n_sources": True,
                     "latitude": False, "longitude": False, "tier": False},
-        custom_data=["unique_id"],
+        custom_data=["facility_pk"],
         zoom=4,
         height=600,
     )
@@ -190,12 +188,12 @@ def _on_map_click(click_data):
     custom = point.get("customdata") or []
     if not custom:
         return ""
-    facility_id = custom[0]
+    facility_pk = custom[0]
     return dbc.Alert(
         [
             html.Strong(point.get("hovertext", "")),
             " — ",
-            dcc.Link("Open detail →", href=f"/facility/{facility_id}"),
+            dcc.Link("Open detail →", href=f"/facility/{facility_pk}"),
         ],
         color="info",
     )

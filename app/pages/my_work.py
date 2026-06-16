@@ -10,7 +10,7 @@ MY_WORK_QUERY = """
 SELECT r.review_id, r.facility_id, r.action, r.value, r.created_at,
        f.name AS facility_name
 FROM user_reviews r
-LEFT JOIN facilities_enriched f ON r.facility_id = f.unique_id
+LEFT JOIN facilities_enriched f ON r.facility_id = f.facility_pk
 WHERE r.user_id = %s
 ORDER BY r.created_at DESC
 """

@@ -15,10 +15,9 @@ def _pagination_bar(page, max_pages):
     return [f"Page {page} of {max_pages}", at_first, at_last]
 
 STATE_LIST_QUERY = """
-SELECT DISTINCT address_state AS state
+SELECT DISTINCT address_stateOrRegion AS state
 FROM facilities_enriched
-WHERE address_state IS NOT NULL
-  AND address_state != 'null'
+WHERE address_stateOrRegion IS NOT NULL
 ORDER BY state
 """
 
@@ -181,8 +180,8 @@ def _facility_row(f):
     score = f.get("overall_score")
     n_sources = f.get("n_sources", 0)
     geo = f.get("geo_confidence", "unknown")
-    n_fields = f.get("n_fields_populated", 0)
-    uid = f.get("unique_id", "")
+    n_fields = f.get("n_fields_populated_key", 0)
+    uid = f.get("facility_pk", "")
 
     return dbc.ListGroupItem(
         dbc.Row(
@@ -251,30 +250,35 @@ def _build_query(search, state, tier, page):
     where = ["1=1"]
     params = []
     if search:
-        where.append("(LOWER(f.name) LIKE %s OR LOWER(f.capability) LIKE %s)")
+        where.append(
+            "(LOWER(f.name) LIKE %s OR LOWER(ARRAY_JOIN(f.capability_clean, ' ')) LIKE %s)"
+        )
         like = f"%{search.lower()}%"
         params.extend([like, like])
     if state:
-        where.append("f.address_state = %s")
+        where.append("f.address_stateOrRegion = %s")
         params.append(state)
     if tier == "high":
-        where.append("t.overall_score >= 70 AND t.n_sources >= 2 AND f.geo_confidence = 'matched'")
+        where.append("t.band = 'Green' AND f.geo_confidence = 'matched'")
     elif tier == "medium":
-        where.append("t.overall_score >= 40 AND t.overall_score < 70")
+        where.append("t.band = 'Amber'")
     elif tier == "low":
-        where.append("(t.overall_score < 40 OR t.overall_score IS NULL OR f.geo_confidence = 'unmatched')")
+        where.append("(t.band = 'Red' OR t.overall_score IS NULL OR f.geo_confidence = 'unmatched')")
 
     base = f"""
         FROM facilities_enriched f
-        LEFT JOIN trust_scores t ON f.unique_id = t.facility_id
+        LEFT JOIN trust_scores t ON f.facility_pk = t.facility_pk
         WHERE {' AND '.join(where)}
     """
     count_sql = f"SELECT COUNT(*) AS n {base}"
     list_sql = f"""
         SELECT
-            f.unique_id, f.name, f.address_state AS state,
-            f.address_city AS city, f.capability, f.geo_confidence,
-            t.overall_score, t.n_sources, t.n_fields_populated, t.evidence_summary
+            f.facility_pk, f.name, f.address_stateOrRegion AS state,
+            f.address_city AS city,
+            ARRAY_JOIN(f.capability_clean, ', ') AS capability,
+            f.geo_confidence,
+            t.overall_score, t.band, t.n_sources, t.n_fields_populated_key,
+            t.evidence_summary
         {base}
         ORDER BY t.overall_score DESC NULLS LAST
         LIMIT %s OFFSET %s

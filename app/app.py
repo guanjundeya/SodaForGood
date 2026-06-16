@@ -140,8 +140,8 @@ def display_page(pathname):
     elif pathname == "/my-work":
         return my_work.layout()
     elif pathname and pathname.startswith("/facility/"):
-        facility_id = pathname.replace("/facility/", "")
-        return facility_detail.layout(facility_id)
+        facility_pk = pathname.replace("/facility/", "")
+        return facility_detail.layout(facility_pk)
     return trust_board.layout()
 
 
