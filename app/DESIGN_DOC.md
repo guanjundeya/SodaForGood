@@ -5,6 +5,19 @@
 **Date**: 2026-06-15  
 **Tracks covered**: All 4 (Facility Trust Desk, Medical Desert Planner, Referral Copilot, Data Readiness Desk)
 
+> ⚠️ **Schema sections are superseded.** §5 (data model), §9 (trust formula),
+> and the desert/data-readiness column references in this doc reflect the
+> pre-redesign 7-component trust score and the old `district_name`/`state_ut`
+> columns. The canonical contracts now live in:
+> - `docs/context/silver-design.md` — silver foundation, derived columns
+> - `docs/context/gold-design.md` — trust formula (5 components),
+>   desert tier ordering, data quality report, VS source projection
+> - `docs/track1-plan.md`, `docs/track2-plan.md` — UI scope per track
+>
+> The narrative sections (problem, personas, demo flow) below remain useful
+> for orientation. Track 3 and Track 4 will be redesigned against the new
+> contract; their pages currently render "Coming soon" stubs.
+
 ---
 
 ## 1. Problem Statement
