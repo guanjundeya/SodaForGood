@@ -52,6 +52,7 @@ SILVER (typed, deduped, geo-resolved, taxonomy-tagged — shared)
   workspace.facilitylens_silver.nfhs_district               ← only DOUBLE indicators we use
   workspace.facilitylens_silver.district_population         ← Census 2011 (T2 needs)
   workspace.facilitylens_silver.specialty_taxonomy          ← 12 buckets (T2 needs)
+  workspace.facilitylens_silver.pincode_centroid            ← derived lat/lon per pincode (T3 needs)
   workspace.facilitylens_silver.facilities_enriched         ← THE foundation table
 
 GOLD (analytical — see gold-design.md for schemas, formulas, build SQL)
@@ -61,7 +62,7 @@ GOLD (analytical — see gold-design.md for schemas, formulas, build SQL)
   workspace.facilitylens_gold.data_quality_report      ← T4
 ```
 
-NFHS-5, district_population, specialty_taxonomy stay as **dimensions** — joined on demand. Only `facilities_enriched` is denormalized; everything else is a small reference table.
+NFHS-5, district_population, specialty_taxonomy, pincode_centroid stay as **dimensions** — joined on demand (or loaded into app memory in pincode_centroid's case). Only `facilities_enriched` is denormalized; everything else is a small reference table.
 
 ---
 
@@ -123,7 +124,7 @@ engagement_metrics_n_followers (INT)
 
 | Column | Definition | Used by |
 |---|---|---|
-| `facility_pk` | `MD5(COALESCE(unique_id,'') \|\| '\|' \|\| COALESCE(name,'') \|\| '\|' \|\| COALESCE(address_zipOrPostcode,''))` | Lakebase PK (because `unique_id` has 11 dupes) |
+| `facility_pk` | `MD5(COALESCE(unique_id,'') \|\| '\|' \|\| COALESCE(name,'') \|\| '\|' \|\| COALESCE(address_zipOrPostcode,''))` | Stable PK across silver/gold/VS index (because `unique_id` has 11 dupes) |
 | `district` | from `pincode_district_lookup` | T2, T4 |
 | `pincode_state` | from `pincode_district_lookup` | T2 (compare against `address_stateOrRegion`) |
 | `nfhs_district` | `COALESCE(district_name_mapping.nfhs_district, district)` | T2 join key |
@@ -333,6 +334,33 @@ ARRAY_DISTINCT(FILTER(
 
 ---
 
+## 6.3 `pincode_centroid` — derived lat/lon per pincode (T3 only)
+
+T3's "From pincode" referral flow needs to convert a 6-digit pincode → (lat, lon) so the page can rank candidates by haversine distance. **The bronze India Post pincode directory has lat/lon columns but they're junk** — 12,007 of 165,627 rows are the literal `'NA'`, parseable values include `233M` as a max, and ranges fall outside India (see §4 for why we drop those columns from `pincode_district_lookup`).
+
+Solution: derive a centroid per pincode from the **facility cloud itself** — `AVG(latitude, longitude)` over `facilities_enriched`, restricted to in-bounds rows. Self-consistent with everything else we render. ~3,217 rows (one per pincode that has ≥1 in-bounds facility).
+
+```sql
+CREATE OR REPLACE TABLE workspace.facilitylens_silver.pincode_centroid AS
+SELECT
+  address_zipOrPostcode                AS pincode,
+  AVG(latitude)                        AS lat,
+  AVG(longitude)                       AS lon,
+  COUNT(*)                             AS n_facilities
+FROM workspace.facilitylens_silver.facilities_enriched
+WHERE is_in_india_bounds = TRUE
+  AND address_zipOrPostcode IS NOT NULL
+GROUP BY address_zipOrPostcode;
+```
+
+**Coverage gap.** Pincodes outside this table (no in-bounds facility) drop straight to T3's state-only flow with an honest "Pincode not in our coverage" banner. A `district_centroid` fallback was considered but adds a table for ~5% of inputs; deferred to T3 v2 (`track3-plan.md §11`).
+
+**Build dependency:** depends on `facilities_enriched`, so build *after* §7. Slots in as `scripts/silver/08_pincode_centroid.sql`.
+
+**Read pattern:** the app loads the whole table into memory once at boot (~50 KB) for O(1) pincode → lat/lon lookup; not a per-query SQL hit.
+
+---
+
 ## 7. Canonical join — `facilities_enriched`
 
 ```sql
@@ -391,7 +419,7 @@ Trust formula, desert tier rules, data-quality recommendations, and the Vector S
 
 ## 9. Build order (silver, solo)
 
-Reference tables first, foundation table last. Total ~2 hours.
+Reference tables first, foundation table next, derived dimensions last. Total ~2 hours.
 
 1. `pincode_district_lookup` — 5 min
 2. `district_name_mapping` (CSV → table) — 20 min; hand-authored from the residue in §5
@@ -399,8 +427,9 @@ Reference tables first, foundation table last. Total ~2 hours.
 4. `district_population` — 15 min (Census 2011 already at `/Volumes/workspace/facilitylens_bronze/reference/census2011.csv`; see §6.1)
 5. `specialty_taxonomy` — 15 min (12-row INSERT; see §6.2)
 6. `facilities_enriched` — 60 min (the bulk; the new `specialty_tags` derivation adds ~10 min vs. the prior version)
+7. `pincode_centroid` — 5 min (CTAS over `facilities_enriched`; see §6.3)
 
-After silver lands, gold tables (`trust_scores`, `district_desert_scores`, `data_quality_report`, `facility_index_source`) build per `gold-design.md §7`. Lakebase sync (silver `facilities_enriched` + every gold table) happens after gold.
+After silver lands, gold tables (`trust_scores`, `district_desert_scores`, `data_quality_report`, `facility_index_source`) build per `gold-design.md §7`. The Dash app reads silver + gold directly from the SQL Warehouse — no Lakebase / Postgres mirror.
 
 ---
 

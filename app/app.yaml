@@ -3,27 +3,19 @@ command:
   - "app.py"
 
 env:
-  - name: PGSCHEMA
-    value: "facilitylens"
-
   - name: WAREHOUSE_ID
     value: "bbb24d4d4d3c9e07"
 
+  - name: VS_ENDPOINT_NAME
+    value: "facilitylens-vs-endpoint"
+
   - name: VS_INDEX_NAME
-    value: "workspace.facilitylens.facilitylens_facility_index"
+    value: "workspace.facilitylens_gold.facilitylens_facility_index"
 
   - name: DATABRICKS_HOST
     value: "https://dbc-728fcaa0-4c43.cloud.databricks.com"
 
-  - name: MAS_ENDPOINT_URL
-    value: "https://dbc-728fcaa0-4c43.cloud.databricks.com/serving-endpoints/mas-ec9865c6-endpoint/invocations"
-
-  - name: VS_ENDPOINT_URL
-    value: "https://dbc-728fcaa0-4c43.cloud.databricks.com/api/2.0/vector-search/endpoints/facilitylens-vs-endpoint"
-
-resources:
-  - name: lakebase
-    database:
-      instance_name: hackathon-lakebase
-      database_name: facilitylens
-      permission: CAN_CONNECT_AND_CREATE
+  # T4 — Data Readiness. Genie Space scoped to silver + gold tables;
+  # see docs/track4-plan.md §2.4.
+  - name: GENIE_SPACE_ID
+    value: "01f1697ac80415739e4cbb5874d0cf76"

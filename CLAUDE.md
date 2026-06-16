@@ -76,7 +76,7 @@ Always pass `--profile hackathon` to CLI commands.
 9. **`cluster_size` does not exist** — only `cluster_id`. Derive size with a CTE: `SELECT cluster_id, COUNT(*) FROM facilities GROUP BY cluster_id`. 99% of facilities are singletons; cluster signal is weak.
 10. **Anomalous data**: large hospitals (1,391-bed Medanta) report `numberDoctors=1` — pipeline default, not real. Surface via `consistency_flag`.
 
-Canonical pipeline design: `docs/context/silver-design.md` (silver foundation) + `docs/context/gold-design.md` (gold tables, trust formula, tier rules). Track-specific UI + justification: `docs/track1-plan.md` (Trust Desk), `docs/track2-plan.md` (Desert Planner). Column-level profile: `docs/context/bronze-eda.md` and `docs/context/bronze-structure.md`. EDA conclusions: `docs/adr/001-data-uniqueness-investigation.md`. (`docs/context/data-analysis.md` and `docs/context/three-table-join-investigation.md` are archived — see banners.)
+Canonical pipeline design: `docs/context/silver-design.md` (silver foundation) + `docs/context/gold-design.md` (gold tables, trust formula, tier rules). Track-specific UI + justification: `docs/track1-plan.md` (Trust Desk), `docs/track2-plan.md` (Desert Planner), `docs/track3-plan.md` (Referral Copilot), `docs/track4-plan.md` (Data Readiness Desk). Column-level profile: `docs/context/bronze-eda.md` and `docs/context/bronze-structure.md`. EDA conclusions: `docs/adr/001-data-uniqueness-investigation.md`. (`docs/context/data-analysis.md` and `docs/context/three-table-join-investigation.md` are archived — see banners.)
 
 ---
 
@@ -87,13 +87,13 @@ Solo build. Data flows bronze → silver (one foundation + reference dims) → g
 | # | Component | Inputs | Outputs / Contract | Spec |
 |---|---|---|---|---|
 | C1 | Bronze (read-only) | UC catalog | `workspace.facilitylens_bronze.{facilities, india_post_pincode_directory, nfhs_5_district_health_indicators}` + Volume `/Volumes/workspace/facilitylens_bronze/reference/census2011.csv` | — |
-| C2 | Silver foundation | C1 | `facilitylens_silver.{pincode_district_lookup, district_name_mapping, nfhs_district, district_population, specialty_taxonomy, facilities_enriched}` | `silver-design.md` |
+| C2 | Silver foundation | C1 | `facilitylens_silver.{pincode_district_lookup, district_name_mapping, nfhs_district, district_population, specialty_taxonomy, census_district_mapping, pincode_centroid, facilities_enriched}` | `silver-design.md` |
 | C3 | Gold T1 trust | C2 | `facilitylens_gold.trust_scores` — see schema below | `track1-plan.md §5.1` |
 | C4 | Gold T2 desert | C2, C3 | `facilitylens_gold.district_desert_scores` — see schema below. **Depends on C3** (filters `overall_score >= 40`) | `track2-plan.md` |
 | C5 | Gold T4 quality | C1 | `facilitylens_gold.data_quality_report` — column-level audit (~9 rows) | `gold-design.md §4` |
 | C6 | Gold T3 VS source | C2 | `facilitylens_gold.facility_index_source` (input to Vector Search) | (track3 plan TBD) |
-| C7 | AI services | C3–C6 | VS index + MAS REST endpoint + Genie Space + AIBI dashboard. Env vars below. | `agent/DESIGN.md` |
-| C8 | Dash app | SQL Warehouse + REST | 7-route Dash app reading silver/gold via `databricks api post /api/2.0/sql/statements`. Writes only to `workspace.facilitylens_gold.user_reviews`. | `app/DESIGN_DOC.md` |
+| C7 | AI services | C3–C6 | VS index (T3 referral) + Genie Space (T4 stewardship). MAS / AIBI dashboard not used in v1. Env vars below. | `agent/README.md`, `track3-plan.md`, `track4-plan.md` |
+| C8 | Dash app | SQL Warehouse + REST | 8-route Dash app reading silver/gold via `databricks api post /api/2.0/sql/statements`. Writes only to `workspace.facilitylens_gold.user_reviews`. | `app/DESIGN_DOC.md` |
 | C9 | DAB | App | `databricks.yml` ships the Dash app only — silver/gold tables are materialized directly via `scripts/silver/*.sql` and `scripts/gold/*.sql` against the SQL Warehouse | — |
 
 ### Gold tables — see `gold-design.md`
@@ -116,12 +116,10 @@ Bands: Green ≥70, Amber 40–69, Red <40.
 
 | Service | Output | Env vars |
 |---|---|---|
-| Vector Search | Index `workspace.facilitylens_gold.facilitylens_facility_index` (delta_sync on `facilitylens_gold.facility_index_source`, embedding `databricks-gte-large-en` over `CONCAT_WS(' ', capability, procedure, equipment, description)`, PK `facility_pk`) | `VS_ENDPOINT_URL`, `VS_INDEX_NAME`, `VS_TOKEN` |
-| MAS Supervisor | REST endpoint with sub-agents: `trust_agent({facility_id}) → score+evidence`, `referral_agent({query, state?}) → top-3 ranked by 0.6*trust + 0.4*similarity, Red excluded unless no alts`, `desert_agent({district, state}) → score+narrative` | `MAS_ENDPOINT_URL`, `MAS_TOKEN` |
-| Genie Space | iframe URL | `GENIE_SPACE_ID`, `DATABRICKS_HOST` |
-| AI/BI Dashboard | iframe/URL | `AIBI_DASHBOARD_URL` |
+| Vector Search (T3) | Index `workspace.facilitylens_gold.facilitylens_facility_index` (delta_sync on `facilitylens_gold.facility_index_source`, embedding `databricks-gte-large-en` over `CONCAT_WS(' ', capability, procedure, equipment, description)`, PK `facility_pk`) | `VS_ENDPOINT_NAME`, `VS_INDEX_NAME` |
+| Genie Space (T4) | iframe embed scoped to `workspace.facilitylens_silver.*` + `workspace.facilitylens_gold.*` (no bronze). See `track4-plan.md §2.4`. | `GENIE_SPACE_ID`, `DATABRICKS_HOST` |
 
-App fallback: if `MAS_ENDPOINT_URL` is unset or returns error, `agents.referral_query` calls VS directly.
+T4 page degrades gracefully when `GENIE_SPACE_ID` is unset — `app/pages/data_readiness.py::_genie_panel()` renders a placeholder; the audit + flag-inbox panels still work.
 
 ### C8 — App schema (writes)
 
@@ -130,7 +128,7 @@ CREATE TABLE workspace.facilitylens_gold.user_reviews (
   review_id   STRING NOT NULL,            -- PK (UUID)
   facility_id STRING NOT NULL,            -- references facilities_enriched.facility_pk
   user_id     STRING NOT NULL,
-  action      STRING NOT NULL,            -- 'note'|'shortlist'|'flag'|'override'|'verify'|'needs_fix'|'duplicate'
+  action      STRING NOT NULL,            -- 'note'|'shortlist'|'flag'|'override'|'verify'|'needs_fix'|'duplicate'|'referred'
   value       STRING,
   created_at  TIMESTAMP DEFAULT current_timestamp()
 );
@@ -144,15 +142,15 @@ CREATE TABLE workspace.facilitylens_gold.user_reviews (
 | `app/db.py` | `query_df(sql, params)` | Same as `query` but returns DataFrame. |
 | `app/db.py` | `execute(sql, params)` | Write path; invalidates the cache. |
 | `app/db.py` | `write_review(facility_pk, user_id, action, value)` | Inserts into `user_reviews`; idempotent on `(facility_pk, user_id, action)`. |
-| `app/agents.py` | `referral_query(query_text, state=None)` | Used by future T3 redesign. Returns `{"results": [...], "source": "mas" \| "vector_search_fallback"}`. |
-| `app/agents.py` | `trust_query(facility_pk)` / `desert_query(district, state)` | MAS REST clients used by future T3/T4 redesign. |
+| `app/db.py` | `delete_review(review_id, user_id)` | Deletes a review the user owns (My Work). |
+| `app/db.py` | `dismiss_flag(review_id)` | Deletes a `'flag'` row regardless of who wrote it (T4 inbox dismiss). |
+| `app/agents.py` | `referral_query(query_text, state, ...)` | T3 entry point: VS hybrid query → composite-rank → honesty strip. See `track3-plan.md §8`. |
 | `components/uncertainty_badge.py` | `make_badge(score, n_sources, geo_confidence, n_fields_populated_key)` | Returns `html.Span` with badge + tooltip |
 | `components/facility_card.py` | `render(facility, trust=None)` | Returns `dbc.Card` with cited-evidence accordion |
-| `components/genie_widget.py` | `render()` | Returns `html.Iframe` for Genie Space embed (T4 — deferred) |
 
 ### Routes
 
-`/` Trust Board · `/map` Map View · `/desert` Desert Analysis · `/referral` Referral Copilot · `/data-readiness` Data Readiness · `/my-work` My Work · `/facility/<id>` Facility Detail
+`/` Trust Board · `/desert` Desert Analysis · `/referral` Referral Copilot · `/data-readiness` Data Readiness · `/my-work` My Work · `/methodology` Methodology · `/facility/<id>` Facility Detail · `/map` Map View (unlinked stub, reachable by URL)
 
 ### Uncertainty badge rules
 
@@ -168,18 +166,16 @@ Tooltip: `"Score: {score}/100 | {n_fields_populated_key}/5 fields | {n_sources} 
 
 The Dash app authenticates to the SQL Warehouse via the Databricks App's
 default workspace identity (`WorkspaceClient()` resolves a token at
-runtime). The only required env var is the warehouse ID; everything else
-is optional and only consumed by the (currently stubbed) T3/T4 paths:
+runtime). The only required env var is the warehouse ID; T3 and T4 add
+optional vars for their AI surfaces:
 
 ```
-WAREHOUSE_ID                                            # default bbb24d4d4d3c9e07
-MAS_ENDPOINT_URL, MAS_TOKEN                             # T3 referral / T4 desert (stubbed)
-VS_ENDPOINT_URL, VS_INDEX_NAME, VS_TOKEN                # T3 referral fallback (stubbed)
-GENIE_SPACE_ID, DATABRICKS_HOST, AIBI_DASHBOARD_URL     # T4 data readiness (stubbed)
+WAREHOUSE_ID                                # default bbb24d4d4d3c9e07
+VS_ENDPOINT_NAME, VS_INDEX_NAME             # T3 referral (live; defaults baked into agents.py)
+GENIE_SPACE_ID, DATABRICKS_HOST             # T4 data readiness (Genie iframe; placeholder if GENIE_SPACE_ID unset)
 ```
 
-`app/app.yaml` enumerates the variables that need to be populated when
-T3/T4 are re-enabled.
+`app/app.yaml` enumerates the production values.
 
 ---
 
@@ -260,10 +256,12 @@ Verify with: `databricks aitools version`
 | `docs/context/gold-design.md` | **Canonical** gold tables: schemas, trust formula, desert tier rules, VS source projection, build SQL |
 | `docs/track1-plan.md` | **Track 1 (Trust Desk)** — UI scope + trust-formula justification |
 | `docs/track2-plan.md` | **Track 2 (Desert Planner)** — UI scope + Census/NFHS strategy + tier framing |
+| `docs/track3-plan.md` | **Track 3 (Referral Copilot)** — UI scope + composite ranking + honesty strip + VS provisioning |
+| `docs/track4-plan.md` | **Track 4 (Data Readiness Desk)** — column audit + flag inbox + Genie scope |
 | `docs/context/bronze-eda.md` | Column-level profile of bronze (canonical numbers) |
 | `docs/context/bronze-structure.md` | JSON shapes, parse rates, per-column dictionary |
-| `app/DESIGN_DOC.md` | Full design (architecture, schema, decisions, demo flow) — may lag behind track plans |
-| `agent/DESIGN.md` | Vector Search + Agent Bricks (KA + MAS) implementation |
+| `app/DESIGN_DOC.md` | Full design (architecture, schema, decisions, demo flow) — partially superseded; see banner |
+| `agent/README.md` | Vector Search setup + Agent Bricks deletion log |
 | `docs/adr/001-data-uniqueness-investigation.md` | EDA findings — basis for revised trust formula |
 | `docs/context/data-analysis.md` | _Archived_ — qualitative narrative still useful (free-text patterns, source provenance) |
 | `docs/context/three-table-join-investigation.md` | _Archived_ — folded into silver-design.md §5+§7 |

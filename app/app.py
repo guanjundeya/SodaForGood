@@ -2,7 +2,7 @@ import os
 
 import dash
 import dash_bootstrap_components as dbc
-from dash import Input, Output, State, callback, ctx, dcc, html, no_update
+from dash import Input, Output, callback, dcc, html
 
 app = dash.Dash(
     __name__,
@@ -18,15 +18,16 @@ app = dash.Dash(
 
 server = app.server
 
-# --- Workflow-oriented navigation ---
 
-WORKFLOW_STEPS = [
-    {"label": "Find Facilities", "icon": "fas fa-search", "href": "/", "step": 1},
-    {"label": "Inspect Evidence", "icon": "fas fa-microscope", "href": "/referral", "step": 2},
-    {"label": "View Deserts", "icon": "fas fa-map-marked-alt", "href": "/desert", "step": 3},
-    {"label": "Check Data Quality", "icon": "fas fa-database", "href": "/data-readiness", "step": 4},
-    {"label": "My Plan", "icon": "fas fa-clipboard-list", "href": "/my-work", "step": 5},
+NAV_ITEMS = [
+    {"label": "Trust Desk",       "icon": "fas fa-shield-alt",     "href": "/"},
+    {"label": "Desert Planner",   "icon": "fas fa-map-marked-alt", "href": "/desert"},
+    {"label": "Referral Copilot", "icon": "fas fa-microscope",     "href": "/referral"},
+    {"label": "Data Readiness",   "icon": "fas fa-database",       "href": "/data-readiness"},
+    {"label": "My Work",          "icon": "fas fa-clipboard-list", "href": "/my-work"},
+    {"label": "How we built it",  "icon": "fas fa-flask",          "href": "/methodology"},
 ]
+
 
 NAVBAR = dbc.Navbar(
     dbc.Container(
@@ -35,7 +36,10 @@ NAVBAR = dbc.Navbar(
                 [
                     html.I(className="fas fa-hospital-alt me-2"),
                     "FacilityLens",
-                    html.Small(" Planning Tool", className="fw-normal text-light opacity-75 ms-1"),
+                    html.Small(
+                        " for Virtue Foundation",
+                        className="fw-normal text-light opacity-75 ms-1",
+                    ),
                 ],
                 href="/",
                 className="fw-bold",
@@ -44,26 +48,14 @@ NAVBAR = dbc.Navbar(
                 [
                     dbc.NavItem(
                         dbc.NavLink(
-                            [
-                                html.I(className=f"{s['icon']} me-1"),
-                                s["label"],
-                            ],
-                            href=s["href"],
-                            id=f"nav-step-{s['step']}",
+                            [html.I(className=f"{item['icon']} me-1"), item["label"]],
+                            href=item["href"],
                             className="px-3",
                         )
                     )
-                    for s in WORKFLOW_STEPS
+                    for item in NAV_ITEMS
                 ],
                 navbar=True,
-            ),
-            dbc.NavItem(
-                dbc.NavLink(
-                    [html.I(className="fas fa-map me-1"), "Map"],
-                    href="/map",
-                    id="nav-map",
-                    className="px-2 text-light opacity-75",
-                ),
             ),
         ],
         fluid=True,
@@ -73,31 +65,36 @@ NAVBAR = dbc.Navbar(
     className="mb-0",
 )
 
-WORKFLOW_BANNER = dbc.Container(
+
+TAGLINE = dbc.Container(
     dbc.Row(
         [
             dbc.Col(
                 html.Div(
                     [
-                        html.Small("Planner workflow: ", className="fw-bold text-muted"),
                         html.Small(
-                            "Find care need → Inspect evidence → Understand gaps → Save decisions",
+                            "Evidence-cited trust scores + medical-desert intelligence — ",
                             className="text-muted",
+                        ),
+                        html.Small(
+                            [
+                                dbc.Badge("10,088 facilities", color="light", text_color="dark", className="me-1"),
+                                dbc.Badge("706 districts",     color="light", text_color="dark", className="me-1"),
+                                dbc.Badge("4 hackathon tracks", color="info", className="me-1"),
+                            ]
                         ),
                     ]
                 ),
-                md=8,
+                md=9,
             ),
             dbc.Col(
-                html.Div(
-                    [
-                        dbc.Badge("10,088 facilities", color="light", text_color="dark", className="me-1"),
-                        dbc.Badge("706 districts", color="light", text_color="dark", className="me-1"),
-                        dbc.Badge("Evidence-cited", color="info", className="me-1"),
-                    ],
-                    className="text-end",
+                dbc.NavLink(
+                    [html.I(className="fas fa-flask me-1"), "How we built this →"],
+                    href="/methodology",
+                    className="text-end small",
                 ),
-                md=4,
+                md=3,
+                className="text-end",
             ),
         ],
         className="align-items-center",
@@ -106,21 +103,23 @@ WORKFLOW_BANNER = dbc.Container(
     className="workflow-banner",
 )
 
+
 app.layout = html.Div(
     [
         dcc.Location(id="url", refresh=False),
         NAVBAR,
-        WORKFLOW_BANNER,
+        TAGLINE,
         html.Div(id="page-content", className="page-wrapper"),
     ]
 )
 
 
-from pages import (
+from pages import (  # noqa: E402
     data_readiness,
     desert,
     facility_detail,
     map_view,
+    methodology,
     my_work,
     referral,
     trust_board,
@@ -129,19 +128,22 @@ from pages import (
 
 @callback(Output("page-content", "children"), Input("url", "pathname"))
 def display_page(pathname):
-    if pathname == "/map":
-        return map_view.layout()
-    elif pathname == "/desert":
+    if pathname == "/desert":
         return desert.layout()
-    elif pathname == "/referral":
-        return referral.layout()
-    elif pathname == "/data-readiness":
-        return data_readiness.layout()
-    elif pathname == "/my-work":
+    if pathname == "/my-work":
         return my_work.layout()
-    elif pathname and pathname.startswith("/facility/"):
+    if pathname == "/methodology":
+        return methodology.layout()
+    if pathname and pathname.startswith("/facility/"):
         facility_pk = pathname.replace("/facility/", "")
         return facility_detail.layout(facility_pk)
+    if pathname == "/referral":
+        return referral.layout()
+    if pathname == "/data-readiness":
+        return data_readiness.layout()
+    # Stub route (unlinked from nav, reachable by URL)
+    if pathname == "/map":
+        return map_view.layout()
     return trust_board.layout()
 
 

@@ -5,18 +5,26 @@
 **Date**: 2026-06-15  
 **Tracks covered**: All 4 (Facility Trust Desk, Medical Desert Planner, Referral Copilot, Data Readiness Desk)
 
-> ⚠️ **Schema sections are superseded.** §5 (data model), §9 (trust formula),
-> and the desert/data-readiness column references in this doc reflect the
-> pre-redesign 7-component trust score and the old `district_name`/`state_ut`
-> columns. The canonical contracts now live in:
-> - `docs/context/silver-design.md` — silver foundation, derived columns
-> - `docs/context/gold-design.md` — trust formula (5 components),
->   desert tier ordering, data quality report, VS source projection
-> - `docs/track1-plan.md`, `docs/track2-plan.md` — UI scope per track
+> ⚠️ **Most of this doc is superseded — read CLAUDE.md + the track plans first.**
+> Specific things in this doc that are no longer accurate:
+> - **§3 / §4 architecture diagrams** — MAS (Agent Bricks supervisor), AIBI
+>   dashboards, and Lakebase / Postgres mirror are NOT in v1. The app reads
+>   the SQL Warehouse directly; T3 calls Vector Search REST; T4 embeds a
+>   Genie Space iframe. See `CLAUDE.md` and `agent/README.md`.
+> - **§3.3 env table** — drop `MAS_ENDPOINT_URL`, `VS_ENDPOINT_URL` (renamed
+>   to `VS_ENDPOINT_NAME`), `PGSCHEMA`. Canonical env contract is in
+>   `CLAUDE.md` "App env contract".
+> - **§5 data model + §9 trust formula** — pre-redesign 7-component score
+>   and old `workspace.facilitylens.*` single-schema layout. Canonical:
+>   - `docs/context/silver-design.md` — silver foundation under
+>     `workspace.facilitylens_silver.*`
+>   - `docs/context/gold-design.md` — 5-component trust formula, desert
+>     tier ordering, data quality report, VS source projection
+>   - `docs/track{1,2,3,4}-plan.md` — UI scope per track (all 4 tracks
+>     shipped; no "Coming soon" stubs remain)
 >
-> The narrative sections (problem, personas, demo flow) below remain useful
-> for orientation. Track 3 and Track 4 will be redesigned against the new
-> contract; their pages currently render "Coming soon" stubs.
+> The narrative sections (problem, personas, demo flow) below are still
+> useful orientation, but trust nothing schema- or env-shaped from this doc.
 
 ---
 

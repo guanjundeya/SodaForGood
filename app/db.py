@@ -31,7 +31,7 @@ TABLE_SCHEMA_MAP = {
     "data_quality_report": GOLD_SCHEMA,
     "user_reviews": GOLD_SCHEMA,
 }
-CACHE_TTL = int(os.getenv("CACHE_TTL", "120"))  # seconds
+CACHE_TTL = int(os.getenv("CACHE_TTL", "600"))  # seconds — 10 min by default
 
 _lock = threading.Lock()
 _ws_client = None
@@ -179,8 +179,8 @@ def write_review(facility_id, user_id, action, value):
         return existing[0]["review_id"]
     review_id = str(uuid4())
     execute(
-        "INSERT INTO user_reviews (review_id, facility_id, user_id, action, value) "
-        "VALUES (%s, %s, %s, %s, %s)",
+        "INSERT INTO user_reviews (review_id, facility_id, user_id, action, value, created_at) "
+        "VALUES (%s, %s, %s, %s, %s, current_timestamp())",
         (review_id, facility_id, user_id, action, value),
     )
     return review_id
@@ -190,4 +190,17 @@ def delete_review(review_id, user_id):
     execute(
         "DELETE FROM user_reviews WHERE review_id = %s AND user_id = %s",
         (review_id, user_id),
+    )
+
+
+def dismiss_flag(review_id):
+    """Delete a `flag` user_reviews row regardless of who wrote it.
+
+    Used by the T4 Data Readiness inbox so a steward can clear noise flags
+    without impersonating the original flagger. Scoped to action='flag' so
+    nothing else can be removed via this path.
+    """
+    execute(
+        "DELETE FROM user_reviews WHERE review_id = %s AND action = 'flag'",
+        (review_id,),
     )

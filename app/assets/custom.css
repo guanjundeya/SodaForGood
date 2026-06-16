@@ -60,6 +60,13 @@ h5 { font-size: 1.125rem; }
   border-bottom: 1px solid var(--ci-border);
 }
 
+.lineage-arrow {
+  font-size: 1.6rem;
+  color: var(--ci-text-muted);
+  font-weight: 600;
+  line-height: 1;
+}
+
 /* --- Cards --- */
 
 .card {

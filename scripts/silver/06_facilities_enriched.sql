@@ -232,7 +232,7 @@ final AS (
 )
 -- Bronze has 11 facility_pk groups that are full-row duplicates (same unique_id,
 -- name, address). Collapse to one row each so facility_pk is a real PK — required
--- by Vector Search and by the app's Lakebase index.
+-- by Vector Search and by the app's SQL Warehouse reads.
 SELECT * EXCEPT (_rn)
 FROM (
   SELECT final.*,

@@ -110,7 +110,7 @@ Decisions based on the bronze EDA findings:
 |---|---|---|
 | `domain_diversity_score` = `min(n_distinct_domains / 15, 1.0)` | **KEEP — heaviest weight** | Strongest discriminator. Per `bronze-structure.md`: median 5 distinct domains, p75=9, p90=15, max=50. The cap at 15 saturates only the top 10% of facilities. Hardest signal to game — each domain represents an independent aggregator/registry/article, vs raw `n_sources` which is dominated by 5 directory aggregators (Practo + Facebook + JustDial + Sulekha + IndiaMart account for ~50% of all mentions). |
 | `completeness_score` = `n_fields_populated_key / 5` | **KEEP — second weight** | Validated by data-analysis §7.1: facilities with more sources have systematically more populated fields (avg 5.27 of 7 fields at 21–50 sources vs 4.58 at 1 source). This is a quality-of-record signal, not a quality-of-source signal — they're complementary. |
-| `text_specificity_score` (binary 0 or 1) = `description_len > 50 AND text_specificity_score = 1.0 IF \|capability_clean\| > 3 AND \|procedure_clean\| > 2 AND length(description) > 50 ELSE 0.0` | **KEEP — third weight** | Catches the boilerplate-only records (40 facilities have `description='Hospital'`, 30+ have phantom `procedure=[]`, etc.). Binary because the EDA showed the distinction between "has substantive text" vs "doesn't" is much sharper than fine-grained text length matters. Captures the bulk of the dropped `claim_specificity_score` (which used `ai_classify`) without the LLM cost. |
+| `text_specificity_score` (binary 0 or 1) = `1.0 IF length(description) > 50 AND SIZE(capability_clean) > 3 AND SIZE(procedure_clean) > 2 ELSE 0.0` | **KEEP — third weight** | Catches the boilerplate-only records (40 facilities have `description='Hospital'`, 30+ have phantom `procedure=[]`, etc.). Binary because the EDA showed the distinction between "has substantive text" vs "doesn't" is much sharper than fine-grained text length matters. Captures the bulk of the dropped `claim_specificity_score` (which used `ai_classify`) without the LLM cost. |
 | `digital_activity_score` = average of `(recency_score, social_score)` | **KEEP — small weight** | `recency_score` = `1.0 if updated within 6 months, 0.5 if within 2 years, 0.0 otherwise` (only 35% of facilities have any recency data). `social_score` = `min(distinct_social_media_presence_count / 5, 1.0)`. Real signal but weakly correlated with quality — it measures web presence more than data quality. Worth a small weight, not big. |
 | `authoritative_source_bonus` (binary 0 or 1) = `1.0 IF has_authoritative_source ELSE 0.0` | **KEEP — smallest weight** | EDA shows only 12.4% of facilities have a `.gov.in`, `.nic.in`, `pubmed.*`, or `wikipedia.org` URL. Rare, so it earns a small weight. When present, it's a strong tie-breaker between two otherwise similar facilities. |
 | `source_count_score` = `min(n_sources / 50, 1.0)` | **DROP** | Statistically redundant with `domain_diversity_score`. Once you've controlled for domain diversity, raw source count adds little — and what it does add is biased toward aggregator-heavy facilities, which is the opposite of what we want to reward. |
@@ -221,7 +221,7 @@ Schema, formula, and reference build SQL live in `gold-design.md §2`. Track 1's
 | `facility_index_source` (gold) | Track 3 only (Vector Search) |
 | `data_quality_report` (gold) | Track 4 only |
 | `facility_sources` (silver flat) | The detail page can `EXPLODE(source_urls_clean)` per-row; one facility at a time, no perf concern |
-| Materialized views for board pagination | 10k rows; Lakebase indexes on `(band DESC, overall_score DESC)` are sufficient |
+| Materialized views for board pagination | 10k rows; SQL Warehouse `ORDER BY band DESC, overall_score DESC LIMIT/OFFSET` is fast enough |
 
 ---
 
@@ -230,13 +230,12 @@ Schema, formula, and reference build SQL live in `gold-design.md §2`. Track 1's
 Silver is owned by `silver-design.md §10`. Track 1's work starts at gold.
 
 1. **Gold `facilitylens_gold.trust_scores`** — 30 min. One CTE that selects from `facilitylens_silver.facilities_enriched`, computes the components, applies the band cutoffs. Pure arithmetic over already-derived inputs.
-2. **Lakebase sync** — 20 min. Sync `facilities_enriched` and `trust_scores` to Lakebase as `facility` and `trust` tables; indexes on `(facility_pk)` and `(overall_score DESC, band)`.
-3. **App routes**:
+2. **App routes**:
    - `/` Trust Board — 45 min. Dash DataTable with sort + search + pagination. Reads `SELECT ... ORDER BY overall_score DESC LIMIT 25 OFFSET ?`.
    - `/facility/<facility_pk>` Detail — 60 min. Single SQL fetch + render the 6 sections in §2.2.
-4. **Component bars on detail** — 15 min. Five inline `dbc.Progress` bars from the gold component values.
-5. **Sources table** — 20 min. `EXPLODE` the silver arrays in app code; render as DataTable with auth-source / aggregator chips.
-6. **Shortlist action** — 15 min. POST → `INSERT INTO user_reviews`.
+3. **Component bars on detail** — 15 min. Five inline `dbc.Progress` bars from the gold component values.
+4. **Sources table** — 20 min. `EXPLODE` the silver arrays in app code; render as DataTable with auth-source / aggregator chips.
+5. **Shortlist action** — 15 min. POST → `INSERT INTO user_reviews`.
 
 ---
 

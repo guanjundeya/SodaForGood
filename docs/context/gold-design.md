@@ -307,7 +307,7 @@ USING DELTA;
 | 3 | `yearEstablished` | 52% | "Treat as digital-presence context, not primary attribute." |
 | 4 | `recency_of_page_update` | 65% | "Strong freshness signal when present (85% on public, 34% private)." |
 | 5 | `procedure` (phantom `[]`) | 11% | "Don't render an empty Procedures section in the UI." |
-| 6 | `equipment` (phantom) | 28% | "Filter empty arrays before display or scoring." |
+| 6 | `equipment` (phantom) | 27.7% | "Filter empty arrays before display or scoring." |
 | 7 | `geo_resolution` | 90.5% matched / 5.1% ambiguous / 4.4% unmatched | "Show geo_confidence badge on every facility row." |
 | 8 | `nfhs_district_attachment` | 79.6% raw, ~88% after district_name_mapping | "~12% of facilities have no NFHS health row — flag in the desert tier." |
 | 9 | `junk_records` | 118 rows | "Excluded at silver. Reversible if a track wants to surface them." |
@@ -318,7 +318,7 @@ USING DELTA;
 
 ## 5. `facility_index_source` — T3
 
-Projection of `facilities_enriched` shaped for Vector Search ingestion. Vector Search delta-syncs this table; we don't write to the index directly.
+Projection of `facilities_enriched` shaped for Vector Search ingestion. Vector Search delta-syncs this table; we don't write to the index directly. T3's referral page reads VS results plus four display/ranking columns appended at the bottom of the schema (`latitude`, `longitude`, `primary_phone`, `address_line1`) — all four come from silver and serve T3 distance ranking + result-card display. See `track3-plan.md §6` for the broader context.
 
 ### 5.1 Schema
 
@@ -347,11 +347,19 @@ CREATE OR REPLACE TABLE workspace.facilitylens_gold.facility_index_source (
   has_authoritative_source BOOLEAN,
   consistency_flag    BOOLEAN,
 
+  -- T3 ranking + display columns (added 2026-06-16; non-embedded, filterable metadata)
+  latitude            DOUBLE,             -- haversine input
+  longitude           DOUBLE,              -- haversine input
+  primary_phone       STRING,             -- COALESCE(officialPhone, phone_numbers_clean[0]); result card
+  address_line1       STRING,             -- result card display
+
   last_computed       TIMESTAMP
 )
 USING DELTA
 TBLPROPERTIES (delta.enableChangeDataFeed = true);     -- required for VS delta_sync
 ```
+
+Out-of-India lat/lon outliers (6 rows per `bronze-eda.md`) and any NULL coords are **not** filtered at projection — they're handled at runtime in `_rank` so the gold contract stays maximally stable. See `track3-plan.md §6` for the rationale.
 
 ### 5.2 Vector Search index
 
@@ -379,18 +387,9 @@ NULLs and empty arrays are silently skipped by `CONCAT_WS` / `ARRAY_JOIN`.
 
 ---
 
-## 6. Lakebase sync (gold → app)
+## 6. App read path
 
-The app reads gold via Lakebase, not Spark. Sync mappings (one row each):
-
-| UC source | Lakebase target | Notes |
-|---|---|---|
-| `facilitylens_silver.facilities_enriched` | `public.facility` | Detail page reads this directly |
-| `facilitylens_gold.trust_scores` | `public.trust` | Indexed on `(band, overall_score DESC)` |
-| `facilitylens_gold.district_desert_scores` | `public.desert` | Indexed on `(desert_tier, desert_score DESC)` |
-| `facilitylens_gold.data_quality_report` | `public.data_quality` | 9 rows; index unnecessary |
-
-`facility_index_source` is **not** synced to Lakebase — the app calls Vector Search REST instead.
+The app reads gold (and `facilities_enriched`) directly from the SQL Warehouse via `databricks api post /api/2.0/sql/statements` — no Lakebase / Postgres mirror. See `app/db.py` for the bare-table-name → schema rewrite and TTL cache. Vector Search is queried via REST for T3.
 
 ---
 
@@ -403,7 +402,6 @@ Assumes silver is built per `silver-design.md §10`.
 3. `data_quality_report` — 30 min. UNION ALL of ~9 stat-row queries. Cheap.
 4. `facility_index_source` — 20 min. Projection + embedding_text concat. Enable CDF.
 5. Vector Search index creation — 10 min (Databricks-side, after CDF is on).
-6. Lakebase sync mappings — 20 min (tied to DAB).
 
 After this, the app has every gold table it needs and the only remaining UI work is in `track{1,2,3,4}-plan.md`.
 

@@ -1,81 +1,103 @@
+"""Trust Board (T1) — `/`
+
+Per `docs/track1-plan.md §2.1`: a navigation surface, not a destination.
+Scrollable, sortable list of facilities ranked by trust score.
+
+Controls: name search (case-insensitive LIKE), optional state dropdown,
+pagination at 25 rows. **No facets** (no tier filter, no operator filter).
+The detail page (`/facility/<id>`) is where the real work happens.
+"""
 import math
 
 import dash_bootstrap_components as dbc
-from dash import html, dcc, callback, Input, Output, State, no_update, ctx, ALL
+from dash import Input, Output, State, callback, ctx, dcc, html
 
-from components.uncertainty_badge import make_badge
-from db import query, write_review, current_user
+from db import query
+
+
+_BAND_COLOR = {"Green": "success", "Amber": "warning", "Red": "danger"}
+_BAND_LABEL = {"Green": "High Trust", "Amber": "Medium Trust", "Red": "Low Trust"}
+
+
+def _band_badge(band, score):
+    """Trust-band badge for the board: drives off the canonical band only.
+    The uncertainty badge (which mixes geo_confidence) lives on the detail page."""
+    try:
+        score_int = int(round(float(score))) if score is not None else None
+    except (TypeError, ValueError):
+        score_int = None
+    if not band:
+        return dbc.Badge("No score", className="badge-soft-secondary")
+    label = _BAND_LABEL.get(band, band)
+    suffix = f" · {score_int}" if score_int is not None else ""
+    return dbc.Badge(
+        f"{label}{suffix}",
+        pill=True,
+        className=f"badge-soft-{_BAND_COLOR.get(band, 'secondary')}",
+    )
 
 PAGE_SIZE = 25
-
-
-def _pagination_bar(page, max_pages):
-    at_first = page <= 1
-    at_last = page >= max_pages
-    return [f"Page {page} of {max_pages}", at_first, at_last]
 
 STATE_LIST_QUERY = """
 SELECT DISTINCT address_stateOrRegion AS state
 FROM facilities_enriched
 WHERE address_stateOrRegion IS NOT NULL
+  AND TRIM(address_stateOrRegion) != ''
 ORDER BY state
 """
+
+
+# --- Inline "Why this score" card --------------------------------------------
+
+WHY_THIS_SCORE = dbc.Card(
+    dbc.CardBody(
+        [
+            dbc.Row(
+                [
+                    dbc.Col(
+                        [
+                            html.Strong("Why a trust score? ", className="me-1"),
+                            html.Span(
+                                "Each facility is crawled from multiple sources of varying "
+                                "quality. We combine 5 signals — domain diversity (40%), "
+                                "completeness (25%), text specificity (20%), digital "
+                                "activity (10%), authoritative source (5%) — minus a 20-point "
+                                "penalty for internally contradictory records.",
+                                className="text-muted small",
+                            ),
+                        ],
+                        md=10,
+                    ),
+                    dbc.Col(
+                        dbc.NavLink(
+                            ["See full methodology ", html.I(className="fas fa-arrow-right ms-1")],
+                            href="/methodology",
+                            className="small text-end",
+                        ),
+                        md=2,
+                        className="text-end",
+                    ),
+                ]
+            )
+        ]
+    ),
+    className="mb-3 border-start border-primary border-3 shadow-sm",
+)
 
 
 def layout():
     return dbc.Container(
         [
             html.H3(
-                [html.I(className="fas fa-search me-2"), "Step 1: Find Facilities"],
+                [html.I(className="fas fa-shield-alt me-2"), "Facility Trust Desk"],
                 className="mb-1",
             ),
             html.P(
-                "Search for facilities by care need, location, or name. "
-                "Badges show how much evidence supports each facility's claims.",
+                "10,088 Indian healthcare facilities, ranked by how well their claims "
+                "are corroborated. Click any row to inspect the underlying evidence.",
                 className="text-muted mb-2",
             ),
-            dbc.Collapse(
-                dbc.Card(
-                    dbc.CardBody([
-                        dbc.Row([
-                            dbc.Col([
-                                html.P([
-                                    html.Strong("How to use: "),
-                                    "Type a care need (e.g. \"cardiac\", \"dialysis\", \"maternal\") or facility name. "
-                                    "Click ",
-                                    html.I(className="fas fa-chevron-right text-primary"),
-                                    " to inspect evidence. Use ",
-                                    html.I(className="fas fa-star text-success"),
-                                    " to shortlist or ",
-                                    html.I(className="fas fa-flag text-danger"),
-                                    " to flag for review.",
-                                ], className="small mb-2"),
-                                html.P([
-                                    html.Strong("What do badges mean? "),
-                                    "They measure ",
-                                    html.Em("data confidence"),
-                                    " (how much evidence we found), not clinical quality. "
-                                    "A green badge means multiple sources confirmed the facility's claims.",
-                                ], className="small mb-0"),
-                            ], md=10),
-                            dbc.Col(
-                                dbc.Button(
-                                    html.I(className="fas fa-times"),
-                                    id="tb-dismiss-welcome",
-                                    color="link",
-                                    size="sm",
-                                    className="text-muted",
-                                ),
-                                md=2,
-                                className="text-end",
-                            ),
-                        ]),
-                    ]),
-                    className="mb-3 border-start border-primary border-3",
-                ),
-                id="tb-welcome-panel",
-                is_open=True,
-            ),
+            WHY_THIS_SCORE,
             dbc.Row(
                 [
                     dbc.Col(
@@ -84,7 +106,7 @@ def layout():
                                 dbc.InputGroupText(html.I(className="fas fa-search")),
                                 dbc.Input(
                                     id="tb-search",
-                                    placeholder="Search facility name or capability...",
+                                    placeholder="Search by name or capability (e.g. cardiac, dialysis)…",
                                     type="text",
                                     debounce=True,
                                 ),
@@ -97,7 +119,7 @@ def layout():
                                 ),
                             ]
                         ),
-                        md=4,
+                        md=5,
                     ),
                     dbc.Col(
                         dcc.Dropdown(
@@ -108,19 +130,31 @@ def layout():
                         md=3,
                     ),
                     dbc.Col(
-                        dbc.RadioItems(
-                            id="tb-tier-filter",
+                        dcc.Dropdown(
+                            id="tb-band-filter",
                             options=[
-                                {"label": "All", "value": "all"},
-                                {"label": "High Confidence", "value": "high"},
-                                {"label": "Medium", "value": "medium"},
-                                {"label": "Low Confidence", "value": "low"},
+                                {"label": "All trust levels", "value": "all"},
+                                {"label": "High Trust (Green)", "value": "Green"},
+                                {"label": "Medium Trust (Amber)", "value": "Amber"},
+                                {"label": "Low Trust (Red)", "value": "Red"},
                             ],
                             value="all",
-                            inline=True,
-                            className="mt-1",
+                            clearable=False,
                         ),
-                        md=5,
+                        md=2,
+                    ),
+                    dbc.Col(
+                        dcc.Dropdown(
+                            id="tb-sort",
+                            options=[
+                                {"label": "Trust score (high → low)", "value": "score_desc"},
+                                {"label": "Trust score (low → high)", "value": "score_asc"},
+                                {"label": "Name (A → Z)", "value": "name"},
+                            ],
+                            value="score_desc",
+                            clearable=False,
+                        ),
+                        md=2,
                     ),
                 ],
                 className="mb-3",
@@ -163,24 +197,32 @@ def layout():
                     className="d-flex justify-content-center my-3",
                 ),
             ),
-            dbc.Toast(
-                id="tb-action-toast",
-                header="Action",
-                is_open=False,
-                duration=2500,
-                style={"position": "fixed", "top": 10, "right": 10, "width": 280, "zIndex": 9999},
-                icon="success",
-            ),
         ],
         fluid=True,
     )
 
 
+# --- Row rendering ------------------------------------------------------------
+
+_TYPE_LABEL = {
+    "hospital": "Hospital",
+    "clinic":   "Clinic",
+    "dentist":  "Dentist",
+}
+
+
+def _type_chip(facility_type):
+    if not facility_type or facility_type == "null":
+        return None
+    label = _TYPE_LABEL.get(str(facility_type).lower(), str(facility_type).title())
+    return dbc.Badge(label, color="light", text_color="dark", className="ms-2 fw-normal")
+
+
 def _facility_row(f):
     score = f.get("overall_score")
-    n_sources = f.get("n_sources", 0)
-    geo = f.get("geo_confidence", "unknown")
-    n_fields = f.get("n_fields_populated_key", 0)
+    band = f.get("band")
+    n_sources = f.get("n_sources", 0) or 0
+    n_domains = f.get("n_distinct_domains", 0) or 0
     uid = f.get("facility_pk", "")
 
     return dbc.ListGroupItem(
@@ -190,53 +232,39 @@ def _facility_row(f):
                     [
                         html.Div(
                             [
-                                html.Strong(f.get("name", "Unknown")),
-                                make_badge(score, n_sources, geo, n_fields),
+                                html.Strong(f.get("name") or "Unknown"),
+                                _type_chip(f.get("facility_type")),
                             ],
-                            className="d-flex align-items-center gap-2",
+                            className="d-flex align-items-center flex-wrap",
                         ),
                         html.Small(
-                            f"{f.get('city', '')} | {f.get('state', '')}",
+                            f"{f.get('city', '') or ''}{', ' if f.get('city') and f.get('state') else ''}{f.get('state', '') or ''}",
                             className="text-muted",
                         ),
                     ],
                     md=5,
                 ),
                 dbc.Col(
-                    html.Small(
-                        f.get("evidence_summary", ""),
-                        className="text-muted",
-                    ),
-                    md=4,
+                    _band_badge(band, score),
+                    md=2,
+                    className="d-flex align-items-center",
                 ),
                 dbc.Col(
-                    dbc.ButtonGroup(
-                        [
-                            dbc.Button(
-                                html.I(className="fas fa-star"),
-                                id={"type": "tb-shortlist", "id": uid},
-                                color="outline-success",
-                                size="sm",
-                                title="Add to Shortlist",
-                            ),
-                            dbc.Button(
-                                html.I(className="fas fa-flag"),
-                                id={"type": "tb-flag", "id": uid},
-                                color="outline-danger",
-                                size="sm",
-                                title="Flag for Review",
-                            ),
-                            dbc.Button(
-                                html.I(className="fas fa-chevron-right"),
-                                href=f"/facility/{uid}",
-                                color="link",
-                                size="sm",
-                                title="View Detail",
-                            ),
-                        ],
-                        size="sm",
+                    html.Small(
+                        f"{int(n_sources)} sources · {int(n_domains)} domains",
+                        className="text-muted",
                     ),
                     md=3,
+                    className="d-flex align-items-center",
+                ),
+                dbc.Col(
+                    dbc.Button(
+                        ["Inspect ", html.I(className="fas fa-chevron-right ms-1")],
+                        href=f"/facility/{uid}",
+                        color="link",
+                        size="sm",
+                    ),
+                    md=2,
                     className="text-end",
                 ),
             ],
@@ -246,7 +274,9 @@ def _facility_row(f):
     )
 
 
-def _build_query(search, state, tier, page):
+# --- Query construction ------------------------------------------------------
+
+def _build_query(search, state, band, sort, page):
     where = ["1=1"]
     params = []
     if search:
@@ -258,34 +288,62 @@ def _build_query(search, state, tier, page):
     if state:
         where.append("f.address_stateOrRegion = %s")
         params.append(state)
-    if tier == "high":
-        where.append("t.band = 'Green' AND f.geo_confidence = 'matched'")
-    elif tier == "medium":
-        where.append("t.band = 'Amber'")
-    elif tier == "low":
-        where.append("(t.band = 'Red' OR t.overall_score IS NULL OR f.geo_confidence = 'unmatched')")
+    if band and band in ("Green", "Amber", "Red"):
+        where.append("t.band = %s")
+        params.append(band)
 
     base = f"""
         FROM facilities_enriched f
         LEFT JOIN trust_scores t ON f.facility_pk = t.facility_pk
         WHERE {' AND '.join(where)}
     """
+
+    # Tie-breakers matter — many facilities cluster at score=100 (36 of them).
+    # Within a tied score, prefer the most-corroborated record (more distinct
+    # domains → harder-to-game signal), then sources, then alphabetical.
+    if sort == "name":
+        order = "f.name ASC"
+    elif sort == "score_asc":
+        # NULLS FIRST is intentional — facilities with no trust score yet are
+        # the lowest-trust observation we have. Then break ties the same way
+        # as score_desc, which on ascending becomes least-corroborated first.
+        order = (
+            "t.overall_score ASC NULLS FIRST, "
+            "t.n_distinct_domains ASC NULLS FIRST, "
+            "t.n_sources ASC NULLS FIRST, "
+            "f.name ASC"
+        )
+    else:
+        order = (
+            "t.overall_score DESC NULLS LAST, "
+            "t.n_distinct_domains DESC NULLS LAST, "
+            "t.n_sources DESC NULLS LAST, "
+            "f.name ASC"
+        )
+
     count_sql = f"SELECT COUNT(*) AS n {base}"
     list_sql = f"""
         SELECT
-            f.facility_pk, f.name, f.address_stateOrRegion AS state,
+            f.facility_pk,
+            f.name,
+            f.facilityTypeId AS facility_type,
+            f.address_stateOrRegion AS state,
             f.address_city AS city,
-            ARRAY_JOIN(f.capability_clean, ', ') AS capability,
             f.geo_confidence,
-            t.overall_score, t.band, t.n_sources, t.n_fields_populated_key,
-            t.evidence_summary
+            t.overall_score,
+            t.band,
+            t.n_sources,
+            t.n_distinct_domains,
+            t.n_fields_populated_key
         {base}
-        ORDER BY t.overall_score DESC NULLS LAST
+        ORDER BY {order}
         LIMIT %s OFFSET %s
     """
     list_params = params + [PAGE_SIZE, (page - 1) * PAGE_SIZE]
     return count_sql, params, list_sql, list_params
 
+
+# --- Callbacks ---------------------------------------------------------------
 
 @callback(
     Output("tb-state-filter", "options"),
@@ -309,27 +367,19 @@ def _clear_search(_n):
 
 
 @callback(
-    Output("tb-welcome-panel", "is_open"),
-    Input("tb-dismiss-welcome", "n_clicks"),
-    prevent_initial_call=True,
-)
-def _dismiss_welcome(_n):
-    return False
-
-
-@callback(
     Output("tb-page", "data"),
     Input("tb-prev", "n_clicks"),
     Input("tb-next", "n_clicks"),
     Input("tb-search", "value"),
     Input("tb-state-filter", "value"),
-    Input("tb-tier-filter", "value"),
+    Input("tb-band-filter", "value"),
+    Input("tb-sort", "value"),
     State("tb-page", "data"),
     prevent_initial_call=True,
 )
-def _update_page(prev_clicks, next_clicks, search, state, tier, current_page):
+def _update_page(_prev, _next, _search, _state, _band, _sort, current_page):
     triggered = ctx.triggered_id
-    if triggered in ("tb-search", "tb-state-filter", "tb-tier-filter"):
+    if triggered in ("tb-search", "tb-state-filter", "tb-band-filter", "tb-sort"):
         return 1
     page = current_page or 1
     if triggered == "tb-prev":
@@ -347,18 +397,30 @@ def _update_page(prev_clicks, next_clicks, search, state, tier, current_page):
     Output("tb-page-label", "children"),
     Input("tb-search", "value"),
     Input("tb-state-filter", "value"),
-    Input("tb-tier-filter", "value"),
+    Input("tb-band-filter", "value"),
+    Input("tb-sort", "value"),
     Input("tb-page", "data"),
 )
-def _render_facility_list(search, state, tier, page):
+def _render_facility_list(search, state, band, sort, page):
     page = page or 1
-    count_sql, count_params, list_sql, list_params = _build_query(search, state, tier, page)
+    band_arg = band if band in ("Green", "Amber", "Red") else None
+    count_sql, count_params, list_sql, list_params = _build_query(
+        search, state, band_arg, sort, page
+    )
     try:
         total = int(float(query(count_sql, count_params)[0]["n"]))
         rows = query(list_sql, list_params)
     except Exception as exc:
         print(f"[trust_board] Error: {exc}")
-        return dbc.Alert([html.I(className="fas fa-exclamation-circle me-2"), "Unable to load facilities. Please try again."], color="warning"), "", True, True, "—"
+        return (
+            dbc.Alert(
+                [html.I(className="fas fa-exclamation-circle me-2"),
+                 "Unable to load facilities. Please try again."],
+                color="warning",
+            ),
+            "",
+            True, True, "—",
+        )
 
     max_pages = max(1, math.ceil(total / PAGE_SIZE))
 
@@ -380,34 +442,3 @@ def _render_facility_list(search, state, tier, page):
         page >= max_pages,
         label,
     )
-
-
-@callback(
-    Output("tb-action-toast", "is_open"),
-    Output("tb-action-toast", "children"),
-    Input({"type": "tb-shortlist", "id": ALL}, "n_clicks"),
-    Input({"type": "tb-flag", "id": ALL}, "n_clicks"),
-    prevent_initial_call=True,
-)
-def _quick_action(shortlist_clicks, flag_clicks):
-    all_clicks = (shortlist_clicks or []) + (flag_clicks or [])
-    if not any(c for c in all_clicks if c):
-        return False, ""
-
-    triggered = ctx.triggered_id
-    if not triggered:
-        return False, ""
-    facility_id = triggered.get("id", "")
-    action_type = triggered.get("type", "")
-
-    if not facility_id:
-        return False, ""
-
-    action = "shortlist" if "shortlist" in action_type else "flag"
-    try:
-        write_review(facility_id, current_user(), action, None)
-    except Exception as exc:
-        return True, f"Save failed: {exc}"
-
-    label = "Added to shortlist" if action == "shortlist" else "Flagged for review"
-    return True, label

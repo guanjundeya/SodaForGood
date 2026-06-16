@@ -15,7 +15,7 @@ Build order matters: T2 reads T1 (`trust_scores.overall_score >= 40` filter), an
 |---|---:|---|
 | `trust_scores` | 9,863 | 24% Green / 57% Amber / 19% Red. Median 58. |
 | `district_desert_scores` | 764 | 2 Confirmed / 59 Likely / 332 Data Gap / 371 Adequate. P75 burden = 0.366. |
-| `data_quality_report` | 9 | Matches §4.2 numbers (capacity 75%, doctors 64% + 68 flag, geo 4.4% unmatched, junk 214). |
+| `data_quality_report` | 9 | Matches §4.2 numbers (capacity 75%, doctors 64% + 68 flag, geo 4.3% unmatched, junk 225). |
 | `facility_index_source` | 9,863 | CDF enabled, embedding_text avg 2.7K chars. Ready for VS delta_sync. |
 
 ### Run all (sequential)

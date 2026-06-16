@@ -20,7 +20,6 @@ TAB_TO_ACTIONS = {
     "tab-notes": ("note",),
     "tab-shortlist": ("shortlist",),
     "tab-flagged": ("flag",),
-    "tab-overrides": ("override",),
 }
 
 
@@ -28,21 +27,20 @@ def layout():
     return dbc.Container(
         [
             html.H3(
-                [html.I(className="fas fa-clipboard-list me-2"), "Step 5: My Plan"],
+                [html.I(className="fas fa-clipboard-list me-2"), "My Work"],
                 className="mb-1",
             ),
             html.P(
-                "Your planning workspace. Facilities you've shortlisted, flagged for review, or added notes to. "
-                "Export as CSV when ready to share with your team.",
+                "Your planning workspace. Facilities you've shortlisted, flagged for review, "
+                "or added notes to. Export as CSV when you're ready to share with your team.",
                 className="text-muted mb-3",
             ),
             dbc.Tabs(
                 [
-                    dbc.Tab(label="All Actions", tab_id="tab-all"),
+                    dbc.Tab(label="All actions", tab_id="tab-all"),
                     dbc.Tab(label="Notes", tab_id="tab-notes"),
                     dbc.Tab(label="Shortlist", tab_id="tab-shortlist"),
                     dbc.Tab(label="Flagged", tab_id="tab-flagged"),
-                    dbc.Tab(label="Overrides", tab_id="tab-overrides"),
                 ],
                 id="mw-tabs",
                 active_tab="tab-all",
@@ -156,13 +154,19 @@ def _render_my_work(active):
             html.Div(html.I(className="fas fa-clipboard-list fa-3x text-muted"), className="text-center mb-3"),
             html.H5("Your plan is empty", className="text-center"),
             html.P(
-                "Start your workflow: Find facilities (Step 1), inspect their evidence, "
-                "then use the star or flag buttons to build your plan.",
+                "Start by finding facilities on the Trust Desk, inspecting evidence on a "
+                "detail page, then using the shortlist / flag / note buttons to build a plan.",
                 className="text-muted text-center mb-3",
             ),
             html.Div([
-                dbc.Button([html.I(className="fas fa-search me-1"), "Find Facilities"], href="/", color="primary", size="sm", className="me-2"),
-                dbc.Button([html.I(className="fas fa-microscope me-1"), "Search by Care Need"], href="/referral", color="outline-primary", size="sm"),
+                dbc.Button(
+                    [html.I(className="fas fa-shield-alt me-1"), "Trust Desk"],
+                    href="/", color="primary", size="sm", className="me-2",
+                ),
+                dbc.Button(
+                    [html.I(className="fas fa-map-marked-alt me-1"), "Desert Planner"],
+                    href="/desert", color="outline-primary", size="sm",
+                ),
             ], className="text-center"),
         ]), className="py-4")
     return dbc.ListGroup([_action_row(r) for r in rows])
