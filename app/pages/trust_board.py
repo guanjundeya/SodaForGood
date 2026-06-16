@@ -39,10 +39,10 @@ def _band_badge(band, score):
 PAGE_SIZE = 25
 
 STATE_LIST_QUERY = """
-SELECT DISTINCT address_stateOrRegion AS state
+SELECT DISTINCT pincode_state AS state
 FROM facilities_enriched
-WHERE address_stateOrRegion IS NOT NULL
-  AND TRIM(address_stateOrRegion) != ''
+WHERE pincode_state IS NOT NULL
+  AND TRIM(pincode_state) != ''
 ORDER BY state
 """
 
@@ -276,13 +276,10 @@ def _build_query(search, state, band, sort, page):
     where = ["1=1"]
     params = []
     if search:
-        where.append(
-            "(LOWER(f.name) LIKE %s OR LOWER(ARRAY_JOIN(f.capability_clean, ' ')) LIKE %s)"
-        )
-        like = f"%{search.lower()}%"
-        params.extend([like, like])
+        where.append("LOWER(f.name) LIKE %s")
+        params.append(f"%{search.lower()}%")
     if state:
-        where.append("f.address_stateOrRegion = %s")
+        where.append("f.pincode_state = %s")
         params.append(state)
     if band and band in ("Green", "Amber", "Red"):
         where.append("t.band = %s")
@@ -323,7 +320,7 @@ def _build_query(search, state, band, sort, page):
             f.facility_pk,
             f.name,
             f.facilityTypeId AS facility_type,
-            f.address_stateOrRegion AS state,
+            f.pincode_state AS state,
             f.address_city AS city,
             f.geo_confidence,
             t.overall_score,
